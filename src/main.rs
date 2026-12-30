@@ -286,6 +286,7 @@ fn window() -> WindowOptions {
     name = "niuma",
     id = "com.zerxlab.niuma",
     window = window,
+    value_flags = ["--url"],
     extensions = [kit::chrome::Chrome, brayer::window::system::Integration],
     goldens = "goldens",
     harness,
