@@ -5,10 +5,11 @@
 //! written last: without it the install did not finish and is done again.
 
 use std::{
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     io,
     path::{Path, PathBuf},
     process::Stdio,
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ struct Installed {
 
 /// How many lines of the installer's output an error keeps.
 const TAIL: usize = 20;
+/// How often a caller looks whether the install it waits for is over.
+const LOCK_POLL: Duration = Duration::from_millis(100);
 
 /// The adapter's command `bin` in `folder`, once `package` at `version` is
 /// there: when it is not, `install` is run to put it into the folder.
@@ -78,17 +81,20 @@ where
 
 async fn lock(folder: &Path) -> io::Result<File> {
     fs::create_dir_all(folder)?;
-    let path = folder.join(".lock");
-    tokio::task::spawn_blocking(move || -> io::Result<File> {
-        let file = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)?;
-        file.lock()?;
-        Ok(file)
-    })
-    .await?
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join(".lock"))?;
+    // Not `File::lock`: nothing can cancel it, so a caller that gave up would
+    // still keep the program from ending.
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => tokio::time::sleep(LOCK_POLL).await,
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
 }
 
 fn ignore_missing(removed: io::Result<()>) -> io::Result<()> {
@@ -208,8 +214,11 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use std::{
-        sync::atomic::{AtomicU32, Ordering},
-        time::Duration,
+        sync::{
+            atomic::{AtomicU32, Ordering},
+            mpsc,
+        },
+        thread,
     };
 
     use super::{testing::Folder, *};
@@ -250,6 +259,26 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1);
         installs(&root, "1.1.0", &runs).await.unwrap();
         assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_caller_that_gives_up_waiting_does_not_keep_the_program_from_ending() {
+        let root = Folder::new();
+        fs::create_dir_all(root.path().join("adapter")).unwrap();
+        let other = File::create(root.path().join("adapter/.lock")).unwrap();
+        other.lock().unwrap();
+        let (ended, end) = mpsc::channel();
+        thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let runs = AtomicU32::new(0);
+            let waited = runtime.block_on(async {
+                let install = installs(&root, "1.0.0", &runs);
+                tokio::time::timeout(Duration::from_millis(50), install).await
+            });
+            drop(runtime);
+            ended.send((waited.is_err(), runs.into_inner())).unwrap();
+        });
+        assert_eq!(end.recv_timeout(Duration::from_secs(10)), Ok((true, 0)));
     }
 
     #[tokio::test]
