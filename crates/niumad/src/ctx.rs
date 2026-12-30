@@ -24,6 +24,7 @@ use tokio::sync::Notify;
 
 use crate::{
     accounts::Accounts,
+    flows::Flows,
     home::{Home, Local, write_atomic},
     resources::Governor,
     run::Runs,
@@ -67,6 +68,7 @@ pub struct Ctx {
     pub accounts: Accounts,
     pub governor: Governor,
     pub loopback: Loopback,
+    pub flows: Flows,
     store: Store,
     mirror: tokio::sync::Mutex<Mirror>,
     outbox: Outbox,
@@ -91,6 +93,7 @@ impl Ctx {
             accounts: Accounts::default(),
             governor: Governor::new(&home),
             loopback: Loopback::start().await?,
+            flows: Flows::default(),
             home,
             local,
             hub,

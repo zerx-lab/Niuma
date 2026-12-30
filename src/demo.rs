@@ -1501,9 +1501,7 @@ fn settings() -> Settings {
         every: every.to_owned(),
         member: member.to_owned(),
         prompt: prompt.to_owned(),
-        disabled: false,
-        readonly: false,
-        heavy: false,
+        ..Routine::default()
     };
     Settings {
         owner: Owner {

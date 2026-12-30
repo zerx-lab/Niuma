@@ -36,6 +36,7 @@ use crate::{
     accounts::{AccountId, Fault, Pick},
     ask::{self, Acp, Agents, Conversation, MAX_HOPS, Opening},
     ctx::Ctx,
+    flows,
     gate::{self, Policy, Shims},
     github::{self, forgejo},
     home::niumad_path,
@@ -566,7 +567,7 @@ impl Run {
         let policy = Policy {
             default_branch: workspace.default_branch.clone(),
             unlocked: meta.gate_override.is_some(),
-            public,
+            public: public || tasks::reads_only(meta),
             extra: settings.gates.extra.clone(),
         };
         let prepared = self
@@ -584,6 +585,7 @@ impl Run {
             &workspace.dir,
         ));
         tools.extend(github::notes::tools(self.ctx.clone(), &self.task));
+        tools.extend(flows::tools(&self.ctx, &self.task));
         let toolbox = Arc::new(ToolBox(tools));
         let definitions = toolbox.list();
         let key = self.ctx.loopback.open(toolbox);

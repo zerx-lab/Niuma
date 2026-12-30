@@ -36,8 +36,14 @@ const UNREAD: &str = "unread";
 pub(crate) const APPROVAL: &str = "approval";
 /// Set when the creator chose the member, so the planner keeps it.
 pub(crate) const NAMED_MEMBER: &str = "named_member";
+/// Set on a task that only looks: its run may not push or write with `gh`.
+pub(crate) const READONLY: &str = "readonly";
 /// A wait for CI with neither a check nor a time still ends.
 const CI_FALLBACK: SignedDuration = SignedDuration::from_hours(1);
+
+pub(crate) fn reads_only(meta: &TaskMeta) -> bool {
+    meta.extra.contains_key(READONLY)
+}
 
 /// A task to be made.
 #[derive(Clone, Debug)]

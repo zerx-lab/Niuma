@@ -1,7 +1,10 @@
 //! What the primary starts by itself: routines, work for an idle team, and the
 //! digest after a rest.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use anyhow::{Context as _, Result};
 use jiff::{SignedDuration, Timestamp};
@@ -19,7 +22,7 @@ use tracing::warn;
 
 use crate::{
     ctx::Ctx,
-    decisions, events,
+    decisions, events, flows,
     queue::{self, listed},
     tasks::{self, Draft},
 };
@@ -108,29 +111,41 @@ fn create(
         branch: None,
         requires: Vec::new(),
         heavy: routine.heavy,
-        readonly: routine.readonly,
+        readonly: routine.readonly || routine.auto,
     };
     tasks::create(store, draft, tag, now)
 }
 
-/// Makes the task of every routine that is due. One rest, or one stretch of
-/// the daemon being off, costs one run however many were missed.
+/// Makes the task of every routine that is due, and starts the scan of every
+/// flow that is due or that a delivery woke. One rest, or one stretch of the
+/// daemon being off, costs one run however many were missed.
 pub async fn run_due(ctx: &Arc<Ctx>) -> Result<()> {
     let (tag, now) = (ctx.local.tag, ctx.now());
-    ctx.edit("routines", |store| {
-        make_due(store, tag, now)?;
-        Ok(((), Vec::new()))
-    })
-    .await?;
+    let woken = ctx.flows.take_wanted();
+    let scans = ctx
+        .edit("routines", |store| {
+            Ok((make_due(store, &woken, tag, now)?, Vec::new()))
+        })
+        .await?;
+    for name in scans {
+        flows::scan(ctx, &name);
+    }
     Ok(())
 }
 
-fn make_due(store: &Store, tag: Option<char>, now: Timestamp) -> Result<()> {
+/// Returns the flows to scan.
+fn make_due(
+    store: &Store,
+    woken: &BTreeSet<String>,
+    tag: Option<char>,
+    now: Timestamp,
+) -> Result<Vec<String>> {
     let settings = store.settings()?;
     let projects = listed(store.projects())?;
     let zone = schedule::zone(&settings.owner.timezone);
     let before = load_runs(store)?;
     let mut runs = before.clone();
+    let mut scans = Vec::new();
     // A disabled one is forgotten, so enabling it again does not run it at once.
     runs.retain(|name, _| settings.routines.get(name).is_some_and(|r| !r.disabled));
     for (name, routine) in settings.routines.iter().filter(|(_, r)| !r.disabled) {
@@ -150,7 +165,7 @@ fn make_due(store: &Store, tag: Option<char>, now: Timestamp) -> Result<()> {
         let Ok(every) = every else {
             continue;
         };
-        if !schedule::due(every, run.last, run.since, &zone, now) {
+        if !schedule::due(every, run.last, run.since, &zone, now) && !woken.contains(name) {
             continue;
         }
         let project = routine
@@ -163,6 +178,10 @@ fn make_due(store: &Store, tag: Option<char>, now: Timestamp) -> Result<()> {
             continue;
         }
         run.last = Some(now);
+        if routine.flow.is_some() {
+            scans.push(name.clone());
+            continue;
+        }
         // While the previous run is open this one is skipped, not postponed.
         if open_run(store, run)?.is_none() {
             run.task = Some(create(store, name, routine, tag, now)?.meta.id);
@@ -171,13 +190,24 @@ fn make_due(store: &Store, tag: Option<char>, now: Timestamp) -> Result<()> {
     if runs != before {
         save_runs(store, &runs)?;
     }
-    Ok(())
+    Ok(scans)
 }
 
 /// Runs a routine now because the owner asked: no rest, no approval. Returns
 /// what happened.
-pub(crate) async fn run_now(ctx: &Ctx, name: &str) -> Result<String> {
+pub(crate) async fn run_now(ctx: &Arc<Ctx>, name: &str) -> Result<String> {
     let (tag, now) = (ctx.local.tag, ctx.now());
+    let is_flow = ctx
+        .settings()
+        .routines
+        .get(name)
+        .is_some_and(|routine| routine.flow.is_some());
+    if is_flow {
+        flows::scan(ctx, name);
+        return Ok(format!(
+            "The flow {name} looks for work now; each thing it finds becomes a task."
+        ));
+    }
     let done = ctx
         .edit(&format!("run routine {name}"), |store| {
             let settings = store.settings()?;
@@ -595,9 +625,8 @@ mod tests {
                 every: every.to_owned(),
                 member: "reporter".to_owned(),
                 prompt: "Write the report.".to_owned(),
-                disabled: false,
                 readonly: true,
-                heavy: false,
+                ..Routine::default()
             },
         );
         ctx.edit("settings", |store| {

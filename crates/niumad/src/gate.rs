@@ -30,7 +30,8 @@ pub struct Policy {
     pub default_branch: Option<String>,
     /// The owner said yes on the task's card: approvable commands pass.
     pub unlocked: bool,
-    /// Started by words of someone outside the team: no `gh` writes, no push.
+    /// Started by words of someone outside the team, or a task that only
+    /// looks: no `gh` writes, no push.
     pub public: bool,
     /// `settings.gates.extra`.
     pub extra: Vec<String>,
@@ -183,7 +184,7 @@ fn refusal(argv: &[String], policy: &Policy, real: &Path) -> Option<String> {
     let push = (program == "git").then(|| push_position(args)).flatten();
     if policy.public && writes_out(argv) {
         return Some(
-            "niuma: refused: text from outside the team started this run, so it may not push or write with `gh`. \
+            "niuma: refused: text from outside the team started this run, or its task is only to look, so it may not push or write with `gh`. \
              Use the github_* tools; for anything else call the `finish` tool with status `needs_decision` and say what you want to run and why."
                 .to_owned(),
         );
@@ -433,7 +434,8 @@ pub fn answer(request: &PermissionRequest, policy: &Policy) -> Answer {
         let refused = gates::commands(command)
             .is_none_or(|commands| commands.iter().any(|argv| writes_out(argv)));
         refused.then(|| {
-            "a run started by text from outside the team may not push or write with `gh`".to_owned()
+            "a run that outside text started or that only looks may not push or write with `gh`"
+                .to_owned()
         })
     });
     match reason {

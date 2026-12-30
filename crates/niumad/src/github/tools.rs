@@ -25,6 +25,7 @@ use super::{
 };
 use crate::{
     ctx::Ctx,
+    tasks,
     tools::{Tool, ToolDef},
 };
 
@@ -35,7 +36,8 @@ const CHECK_TAIL: usize = 6000;
 /// How much of an argument or a result the log keeps.
 const LOG_LIMIT: usize = 4000;
 
-/// The tools for a run of `task` in `workspace`; none without a repository.
+/// The tools for a run of `task` in `workspace`; none without a repository. A
+/// task that only looks gets those that read.
 pub fn tools(ctx: Arc<Ctx>, task: &Task, workspace: &Path) -> Vec<Box<dyn Tool>> {
     bound(ctx, task, workspace, None)
 }
@@ -66,8 +68,10 @@ fn bound(ctx: Arc<Ctx>, task: &Task, workspace: &Path, gh: Option<PathBuf>) -> V
         gh,
         opened: Mutex::new(None),
     });
+    let reads_only = tasks::reads_only(meta);
     Kind::ALL
         .into_iter()
+        .filter(|kind| !reads_only || matches!(kind, Kind::Thread | Kind::Ci))
         .map(|kind| {
             Box::new(Audited {
                 kind,
@@ -515,7 +519,7 @@ impl Binding {
 }
 
 /// Appends a call of a run of `task` to `logs/tools.jsonl`.
-pub(super) fn audit(
+pub(crate) fn audit(
     ctx: &Ctx,
     task: &str,
     tool: &str,

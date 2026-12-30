@@ -8,6 +8,7 @@ pub mod cli;
 pub mod ctx;
 pub mod decisions;
 pub mod events;
+pub mod flows;
 pub mod gate;
 pub mod github;
 pub mod home;

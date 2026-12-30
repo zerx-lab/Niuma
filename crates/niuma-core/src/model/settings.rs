@@ -268,7 +268,7 @@ pub enum IdleMode {
     Explore,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Routine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
@@ -276,7 +276,17 @@ pub struct Routine {
     /// `weekly MON 09:00`.
     pub every: String,
     pub member: String,
+    /// Not used by a flow, whose stages have their own.
+    #[serde(default)]
     pub prompt: String,
+    /// The folder under `flows/` whose script finds the work: each item it
+    /// lists becomes a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
+    /// The owner approved it once for all: its tasks start at every autonomy
+    /// level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     #[serde(default)]
     pub disabled: bool,
     /// Only observes, so it runs without approval at every autonomy level.

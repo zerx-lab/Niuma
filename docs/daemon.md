@@ -25,6 +25,7 @@
 | `queue` | the tick, candidates, claims, reaping, waits, parents | `run_loop`, `tick` |
 | `inbox` | owner messages, ops, deliveries (primary) | `drain` |
 | `routines` | routines, idle work, digest after a rest (primary) | `run_due`, `idle`, `digest` |
+| `flows` | routines whose script finds the work, and the `flow` tool (primary) | `scan`, `wake`, `tools` |
 | `status` | heartbeat, `Status` for the app | `heartbeat`, `publish` |
 | `ask` | one answer from a model, through ACP, without tools | `ask`, `Warm` |
 | `brain` | the chat | `answer` |

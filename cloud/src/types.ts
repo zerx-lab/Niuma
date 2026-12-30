@@ -267,6 +267,8 @@ export interface Routine {
   every: string;
   member: string;
   prompt: string;
+  flow?: string;
+  auto?: boolean;
   disabled: boolean;
   readonly: boolean;
   heavy: boolean;

@@ -29,6 +29,7 @@ Niuma 把任务交给 Claude Code、Codex、omp 等 agent 去做，需要你决�
 
 - **任意 ACP agent**：通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动，v1 和 v2 自动协商。内置 12 种，其他的填一条启动命令就能用。
 - **按项目分组**：任务、卡片、对话、报告和例行任务各归各的项目，互不混杂。
+- **自定义流程**：脚本查找要做的事，每件开一个任务，合并、关闭这类操作由脚本里的规则把关，见 [流程](docs/architecture.md#flows)。
 - **webhook 触发**：GitHub 和 Forgejo 的 issue、PR、评论、CI 失败会变成任务，或续上原来的任务；也支持通用 webhook。
 - **休息时间**：休息时不启动新任务、不发通知，结束后发一份汇总。你自己发的紧急任务照常执行。
 - **多台机器**：一台主机，可以再加任意多台。机器不需要开放端口。

@@ -539,6 +539,7 @@ fn in_layout(path: &str) -> bool {
         | ["journal", name]
         | ["reports", _, name] => md(name),
         ["agents", _, "profile.md" | "memory.md"] => true,
+        ["flows", _, name] => md(name) || json(name) || name.ends_with(".ts"),
         _ => false,
     }
 }

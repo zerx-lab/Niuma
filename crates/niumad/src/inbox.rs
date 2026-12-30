@@ -24,7 +24,7 @@ use tracing::warn;
 use crate::{
     brain,
     ctx::Ctx,
-    decisions, events,
+    decisions, events, flows,
     github::route,
     queue, routines,
     tasks::{self, Amended, Draft},
@@ -115,6 +115,9 @@ async fn take_delivery(ctx: &Arc<Ctx>, applied: &mut Applied, delivery: &Deliver
             task: None,
         },
     };
+    if let Some(repo) = delivery.payload["repository"]["full_name"].as_str() {
+        flows::wake(ctx, repo);
+    }
     ctx.hub.post_outcomes(slice::from_ref(&outcome)).await?;
     Ok(())
 }

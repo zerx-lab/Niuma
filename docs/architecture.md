@@ -53,6 +53,7 @@ agents/<member>/memory.md
 memory/*.md                       owner, principles, lessons, focus, judge-feedback
 memory/projects/<slug>.md         what the team knows about a project
 policies/*.md
+flows/<flow>/flow.ts, <stage>.md  the owner's own flows, see Flows
 journal/<YYYY-MM-DD>.md           one line per fact, append-only
 reports/<project or general>/<name>.md
 fleet/hosts/<host>.json           HostView
@@ -194,6 +195,27 @@ reset. Anything else: retry after 30 s, 2 min, 10 min with 20% jitter up to `max
 hears of a failure only when they asked for the work or it cannot go on.
 
 **Shutdown.** Stop claiming, give turns 25 s, cancel the rest, requeue with their sessions and no attempt counted.
+
+## Flows
+
+A flow is a routine with `flow` set to a folder under `flows/`. Its script finds the work, so nothing runs a model to learn
+that there is nothing to do, and its rules, not an agent, decide what may be merged or closed.
+
+- **Scan.** On its schedule, and at the next tick after a delivery from one of its project's repositories when the schedule
+  is an interval, the primary runs `bun flow.ts scan` in the folder, outside of any run. It prints one JSON object per
+  line: `stage`, `key`, `title` and optionally `details`, `repo`, `branch`. Three failures in a row are told to the owner.
+- **Items.** The key names the work and the state it is in, such as `12@<head sha>`. An item becomes one task
+  (`flow:<flow>/<stage>:<key>`), whose request is the body of `<stage>.md` followed by the item. A task that has not started
+  goes when its item does. An item still listed 6 hours after its task ended gets another one, unless the owner refused it
+  or its stage is `once`.
+- **Stages.** The front matter of `<stage>.md`: `member` (else the routine's), `priority`, `heavy`, `once`, `readonly` and
+  `commands`. A `readonly` stage starts without approval and its run cannot push or write with `gh`. In onboarding the
+  others wait for approval, unless the owner sets the routine's `auto`.
+- **Commands.** A stage that names `commands` gets the tool `flow`: `args` and a text on stdin for `flow.ts`, which the
+  daemon runs outside of the gates. The script must check for itself what it does. It gets `NIUMA_DATA`, `NIUMA_TASK`,
+  `NIUMA_ITEM` (the key) and, only after the owner's yes on the task's card, `NIUMA_ANSWER`.
+- Scripts keep what they have to remember in `NIUMA_FLOW_STATE`, a folder of this machine. Scripts of one flow never run
+  at the same time.
 
 ## Safety
 

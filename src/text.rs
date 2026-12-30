@@ -467,6 +467,13 @@ pub fn routine_within(seconds: i64) -> String {
     }
 }
 
+pub fn routine_flow(flow: &str) -> String {
+    say!(
+        "流程 {flow}：脚本查找要做的事，每件开一个任务",
+        "Flow {flow}: a script finds the work and opens a task for each item"
+    )
+}
+
 pub fn routine_last(ago: &str) -> String {
     say!("上次 {ago}", "Ran {ago}")
 }

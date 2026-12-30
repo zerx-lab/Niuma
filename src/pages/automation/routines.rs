@@ -289,7 +289,10 @@ fn fill(doc: &mut Document, row: &Row, ctx: &Ctx, zone: &TimeZone, name: &str, r
         row.member,
         member_name(&store.status.members, &routine.member),
     );
-    doc.set_text(row.prompt, &routine.prompt);
+    match &routine.flow {
+        Some(flow) => doc.set_text(row.prompt, &text::routine_flow(flow)),
+        None => doc.set_text(row.prompt, &routine.prompt),
+    }
 
     let every = routine.every.parse::<Every>().ok();
     match every {
@@ -491,6 +494,9 @@ pub(super) fn open_dialog(doc: &mut Document, env: &Env, editing: Option<&str>) 
         text::ROUTINE_PROMPT_HINT.get(),
         old.map_or("", |r| r.prompt.as_str()),
     );
+    // The stages of a flow have the instructions.
+    let is_flow = old.is_some_and(|r| r.flow.is_some());
+    doc.set_attr(prompt_row.row, "hidden", is_flow);
     let project = select(
         doc,
         form,
@@ -630,9 +636,8 @@ pub(super) fn open_dialog(doc: &mut Document, env: &Env, editing: Option<&str>) 
             taken.then_some(text::ROUTINE_NAME_TAKEN.get())
         };
         name.row.set_error(doc, name_problem);
-        let prompt_problem = new_prompt
-            .is_empty()
-            .then_some(text::ROUTINE_PROMPT_MISSING.get());
+        let prompt_problem =
+            (new_prompt.is_empty() && !is_flow).then_some(text::ROUTINE_PROMPT_MISSING.get());
         prompt_row.set_error(doc, prompt_problem);
         for row in [schedule.time.row, schedule.hours.row, schedule.custom.row] {
             row.set_error(doc, None);
@@ -656,6 +661,8 @@ pub(super) fn open_dialog(doc: &mut Document, env: &Env, editing: Option<&str>) 
             every,
             member: member.borrow().clone(),
             prompt: new_prompt,
+            flow: held.and_then(|r| r.flow.clone()),
+            auto: held.is_some_and(|r| r.auto),
             disabled: held.is_some_and(|r| r.disabled),
             readonly: held.is_some_and(|r| r.readonly),
             heavy: held.is_some_and(|r| r.heavy),
