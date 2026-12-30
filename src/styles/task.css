@@ -1,0 +1,557 @@
+/* The task page and the lists of tasks. */
+
+/* one row per task: dot, title, who, then when or why it waits */
+.task-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.task-row {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 34px;
+	padding: 4px 8px;
+	border-radius: var(--r-ctl);
+	color: var(--t2);
+	text-align: left;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+
+	&.sel {
+		background: var(--fill-3);
+	}
+
+	.task-row-main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.task-row-title {
+		min-width: 0;
+		overflow: hidden;
+		color: var(--t1);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.task-row-who,
+	.task-row-when {
+		flex: none;
+		max-width: 220px;
+		overflow: hidden;
+		color: var(--t3);
+		font-size: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.task-row-when {
+		min-width: 64px;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+}
+
+/* the tasks page: the filters stay, the list scrolls */
+.tasks-page {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.tasks-tools {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--l1);
+}
+
+.tasks-search {
+	width: 240px;
+}
+
+.tasks-states {
+	min-width: 0;
+	max-width: 100%;
+	overflow-x: auto;
+
+	/* as wide as its labels, so a narrow window scrolls it instead of cutting it off */
+	> .seg.mode-seg {
+		width: max-content;
+		margin: 0;
+	}
+}
+
+.tasks-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 8px;
+}
+
+.tasks-more {
+	display: flex;
+	justify-content: center;
+	padding: 8px;
+}
+
+/* the task page: standing and actions, the facts beside them, then the rest */
+.task-page {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 248px;
+	column-gap: 24px;
+	align-items: start;
+	width: 100%;
+	max-width: 1080px;
+	margin: 0 auto;
+	padding: 16px 24px 48px;
+}
+
+.task-head {
+	grid-column: 1;
+	grid-row: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.task-title {
+	display: none;
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.45;
+	overflow-wrap: break-word;
+
+	&.long {
+		display: block;
+	}
+}
+
+.task-standing {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+
+	.task-word {
+		flex: none;
+		font-weight: 600;
+	}
+
+	.task-why {
+		flex: 1;
+		min-width: 120px;
+		color: var(--t2);
+		overflow-wrap: break-word;
+	}
+}
+
+.task-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.task-card-held {
+	min-width: 0;
+}
+
+.task-facts {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	min-width: 0;
+	padding: 4px 0 4px 16px;
+	border-left: 1px solid var(--l1);
+}
+
+.task-fact-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+}
+
+.task-fact {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 12px;
+}
+
+.task-fact-name {
+	flex: none;
+	width: 64px;
+	color: var(--t3);
+}
+
+.task-fact-value {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	color: var(--t1);
+	overflow-wrap: break-word;
+	font-variant-numeric: tabular-nums;
+}
+
+.task-fact-plain {
+	min-width: 0;
+}
+
+#fact-branch .task-fact-plain {
+	font-family: var(--mono);
+	word-break: break-all;
+}
+
+.task-link {
+	min-width: 0;
+	text-align: left;
+	color: var(--accent);
+	border-radius: 4px;
+	overflow-wrap: break-word;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+.task-main {
+	grid-column: 1;
+	grid-row: 2;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	padding-top: 20px;
+}
+
+.task-section {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.task-heading {
+	margin: 0;
+	color: var(--t3);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.task-note {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.task-aside {
+	flex: none;
+	color: var(--t3);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.task-label {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+/* the running session: its own scroll, which follows the newest entry */
+.task-transcript {
+	max-height: 56vh;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-card);
+}
+
+.task-entries {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.task-entry {
+	min-width: 0;
+}
+
+.task-prompt {
+	padding: 6px 8px;
+	border-radius: var(--r-ctl);
+	background: var(--fill-1);
+}
+
+.task-prompt-text,
+.task-thought {
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+}
+
+.task-notice {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+/* a head that opens: thoughts, tool calls and runs */
+.task-fold {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 28px;
+	padding: 2px 6px;
+	border-radius: var(--r-ctl);
+	color: var(--t2);
+	text-align: left;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+
+	&.quiet {
+		color: var(--t3);
+		font-size: 12px;
+	}
+
+	svg {
+		width: 13px;
+		height: 13px;
+		color: var(--t3);
+	}
+
+	.task-chevron {
+		flex: none;
+		display: flex;
+
+		svg {
+			transform: rotate(-90deg);
+		}
+	}
+
+	&[aria-expanded='true'] .task-chevron svg {
+		transform: none;
+	}
+
+	.task-tool-icon {
+		flex: none;
+		display: flex;
+	}
+
+	.task-kind {
+		flex: none;
+	}
+
+	.task-target {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
+.task-fold-body {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px 8px 8px 27px;
+}
+
+.task-thought {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.task-pre {
+	max-height: 320px;
+	overflow: auto;
+	margin: 0;
+	padding: 6px 8px;
+	border-radius: var(--r-ctl);
+	background: var(--fill-1);
+	font-family: var(--mono);
+	font-size: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+
+	.add {
+		color: light-dark(#0a7a45, #4cc38a);
+		background: light-dark(rgb(10 122 69 / 8%), rgb(76 195 138 / 10%));
+	}
+
+	.del {
+		color: var(--bad);
+		background: light-dark(rgb(200 50 40 / 8%), rgb(255 110 100 / 10%));
+	}
+
+	.hunk {
+		color: var(--t3);
+	}
+}
+
+/* lines up with the folds above it */
+.task-plan {
+	display: flex;
+	flex-direction: column;
+	padding: 4px 6px;
+}
+
+.task-plan-items {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 4px 0;
+	list-style: none;
+
+	li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.task-check {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 14px;
+		height: 14px;
+		border: 1px solid var(--l3);
+		border-radius: 4px;
+
+		svg {
+			width: 10px;
+			height: 10px;
+		}
+	}
+
+	.active .task-check {
+		border-color: var(--accent);
+		background: var(--accent);
+		box-shadow: inset 0 0 0 3px var(--bg-3);
+	}
+
+	.done .task-plan-text {
+		color: var(--t3);
+	}
+}
+
+/* sections the daemon adds to a body (decisions, notes) stay below the page's own headings */
+#task-request .md {
+	h1,
+	h2 {
+		font-size: 13px;
+	}
+}
+
+.task-composer-row {
+	display: flex;
+	align-items: flex-end;
+	gap: 6px;
+
+	> :first-child {
+		flex: 1;
+		min-width: 0;
+	}
+}
+
+.task-run-list {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-card);
+	padding: 4px;
+}
+
+.task-run + .task-run {
+	border-top: 1px solid var(--l1);
+}
+
+.task-messages {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.task-message-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+
+	.task-message-from {
+		font-weight: 500;
+	}
+}
+
+/* one column: the facts come between the standing and the history */
+@media (max-width: 999px) {
+	.task-page {
+		grid-template-columns: minmax(0, 1fr);
+		padding: 12px 12px 32px;
+	}
+
+	.task-head,
+	.task-facts,
+	.task-main {
+		grid-column: 1;
+		grid-row: auto;
+	}
+
+	.task-facts {
+		margin-top: 16px;
+		padding: 12px 0;
+		border-left: 0;
+		border-top: 1px solid var(--l1);
+		border-bottom: 1px solid var(--l1);
+	}
+}
+
+@media (max-width: 759px) {
+	.task-title {
+		display: block;
+	}
+
+	.tasks-search {
+		width: 100%;
+	}
+
+	/* two lines: the title, then who and when */
+	.task-row {
+		flex-wrap: wrap;
+		row-gap: 2px;
+
+		.task-row-main {
+			flex: 1 1 calc(100% - 16px);
+		}
+
+		.task-row-who {
+			margin-left: 16px;
+		}
+
+		.task-row-when {
+			margin-left: auto;
+		}
+	}
+}

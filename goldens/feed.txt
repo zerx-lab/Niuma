@@ -1,0 +1,69 @@
+# 总览、项目频道、回答过的卡片、长文本、空频道、手机宽度
+wait 300
+shot overview
+size 390 844
+wait 300
+shot phone-overview
+size 1200 760
+wait 300
+click "#project-tern"
+wait 300
+shot channel
+click "#dcard-D-0003-opt-2"
+wait 300
+shot answered
+click "#composer-input"
+type "发版前跑一遍回归，重点看这几处："
+key shift+Enter
+type "1. 终端滚动：长输出下不能掉帧，拖动滚动条时内容要跟手，放开后停在原处"
+key shift+Enter
+type "2. 输入法：组合中的拼音不能被当成快捷键，回车上屏时不能顺带把消息发出去"
+shot composing
+key Enter
+wait 2000
+shot sent
+drop "#composer" file target/shots/niuma/feed/overview.png
+drop "#composer" file Cargo.toml
+drop "#composer" file missing.log
+wait 500
+shot attaching
+click "[aria-label='移除 missing.log']"
+click "#composer-send"
+wait 2000
+shot attached
+click "#project-docs"
+wait 300
+shot results
+click "#new-project"
+wait 300
+type "空项目"
+click "#project-slug"
+type "empty"
+click "#project-repo"
+type "azhe/empty"
+key cmd+Enter
+wait 500
+shot empty
+click "#nav-overview"
+wait 300
+click "#dcard-D-0004-opt-1"
+wait 300
+click "#dcard-D-0005-none"
+wait 300
+click "#dcard-P-0001-none"
+wait 300
+shot quiet
+size 390 844
+wait 300
+shot phone-quiet
+click "#toggle-sidebar"
+wait 300
+click "#project-shop"
+wait 300
+shot phone-channel
+size 1200 760
+click "#project-tern"
+wait 300
+size 390 844
+wait 300
+shot phone-long

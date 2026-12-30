@@ -1,0 +1,74 @@
+# 登录:从外观菜单退出,填地址和邮箱,再到验证码和输错的提示
+click "#foot-menu"
+wait 300
+key End
+key Enter
+wait 300
+shot login
+size 390 844
+shot login-phone
+size 1200 760
+click "#login-send"
+wait 300
+shot login-empty
+click "#login-hub"
+type "niuma.example.workers.dev"
+click "#login-email"
+type "azhe@example.com"
+key Enter
+wait 300
+shot login-code
+click "#login-code"
+type "00000000"
+key Enter
+wait 300
+shot login-wrong-code
+size 390 844
+shot login-wrong-code-phone
+size 1200 760
+# 演示数据用这个验证码登录后就断线
+click "#login-code"
+key cmd+a
+type "OFFLINE0"
+key Enter
+wait 300
+shot offline
+size 390 844
+shot offline-phone
+size 1200 760
+# 再退出一次:很长的 hub 地址,和一直没有回应时的按钮
+click "#foot-menu"
+wait 300
+key End
+key Enter
+wait 300
+click "#login-change-hub"
+click "#login-hub"
+key cmd+a
+type "niuma-production.a-rather-long-account-name-for-the-team.workers.dev"
+click "#login-email"
+key cmd+a
+type "slow@example.com"
+key Enter
+wait 300
+shot login-waiting
+size 390 844
+shot login-waiting-phone
+size 1200 760
+# 什么都还没有的 hub
+click "#login-change-hub"
+click "#login-email"
+key cmd+a
+type "azhe@example.com"
+key Enter
+wait 300
+click "#login-code"
+key cmd+a
+type "EMPTY000"
+key Enter
+wait 300
+shot empty
+size 390 844
+click "#toggle-sidebar"
+wait 300
+shot empty-drawer

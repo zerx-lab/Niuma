@@ -1,0 +1,532 @@
+/* The forms of the settings, project settings and machines pages. */
+
+.frm-loading:not([hidden]) {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+.frm-page:not([hidden]) {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 24px;
+	min-width: 0;
+	max-width: 760px;
+	padding: 20px 24px 48px;
+}
+
+.frm-group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.frm-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.frm-about {
+	margin: 0;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-card {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-card);
+
+	& > :not([hidden]):not(:empty) ~ :not([hidden]) {
+		border-top: 1px solid var(--l1);
+	}
+
+	& > :empty {
+		display: none;
+	}
+
+	& > .frm-order {
+		padding: 10px 12px;
+	}
+}
+
+.frm-slot:empty,
+.frm-login:empty {
+	display: none;
+}
+
+.frm-row:not([hidden]) {
+	display: flex;
+	gap: 16px;
+	padding: 10px 12px;
+}
+
+.frm-label {
+	flex: none;
+	width: 140px;
+	margin: 0;
+	color: var(--t2);
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 28px;
+}
+
+.frm-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.frm-control {
+	min-width: 0;
+}
+
+.frm-error,
+.frm-note,
+.frm-hint {
+	margin: 0;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-error {
+	color: var(--bad);
+}
+
+.frm-note {
+	color: var(--warn);
+}
+
+.frm-foot,
+.frm-bar:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+}
+
+.frm-foot {
+	justify-content: flex-end;
+}
+
+.frm-status {
+	flex: 1;
+	min-width: 0;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-save .frm-foot {
+	padding: 0;
+}
+
+.frm-text:not([hidden]) {
+	margin: 0;
+	padding: 10px 12px;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-switch {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 12px;
+}
+
+.frm-preview {
+	margin: 0;
+	padding: 10px 12px;
+}
+
+.frm-nested:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+
+	& > :not([hidden]) ~ :not([hidden]) {
+		border-top: 1px solid var(--l1);
+	}
+}
+
+.frm-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* lists of members, runtimes, accounts and secrets */
+.frm-list {
+	display: flex;
+	flex-direction: column;
+
+	& > * ~ * {
+		border-top: 1px solid var(--l1);
+	}
+}
+
+.frm-line {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 12px;
+}
+
+.frm-words {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.frm-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	padding: 8px 12px;
+	text-align: left;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+}
+
+.frm-item-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.frm-item-name {
+	font-weight: 500;
+}
+
+.frm-item-about,
+.frm-item-meta {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.frm-item-about {
+	color: var(--t2);
+}
+
+.frm-item-meta {
+	margin: 0;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-tag:not([hidden]) {
+	padding: 0 5px;
+	border: 1px solid var(--l2);
+	border-radius: var(--r-ctl);
+	color: var(--t3);
+	font-size: 11px;
+}
+
+.frm-mono {
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+/* chips, cards, swatches and the order of runtimes */
+.frm-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.frm-chip {
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--l2);
+	border-radius: var(--r-ctl);
+	color: var(--t2);
+	font-size: 12px;
+
+	&:hover {
+		background: var(--fill-2);
+		color: var(--t1);
+	}
+
+	&.on {
+		border-color: var(--accent);
+		background: var(--fill-3);
+		color: var(--t1);
+	}
+
+	&.add {
+		border-style: dashed;
+	}
+}
+
+.frm-cards {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+	padding: 10px 12px;
+
+	.frm-radio {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 10px;
+		border: 1px solid var(--l2);
+		border-radius: var(--r-card);
+		text-align: left;
+
+		&:hover {
+			background: var(--fill-2);
+		}
+
+		&.on {
+			border-color: var(--accent);
+			background: var(--fill-1);
+		}
+	}
+}
+
+.frm-card-name {
+	font-weight: 500;
+}
+
+.frm-card-about {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.frm-swatches {
+	display: flex;
+	gap: 4px;
+
+	.frm-radio {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border: 1px solid transparent;
+		border-radius: 50%;
+
+		&.on {
+			border-color: var(--t2);
+		}
+	}
+}
+
+.frm-order {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.frm-order-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.frm-order-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	padding: 0 4px;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-ctl);
+}
+
+.frm-grip {
+	display: flex;
+	padding: 2px;
+	color: var(--t3);
+	cursor: grab;
+}
+
+.frm-order-at {
+	width: 16px;
+	color: var(--t3);
+	font-variant-numeric: tabular-nums;
+}
+
+.frm-order-name {
+	flex: 1;
+	min-width: 0;
+}
+
+/* rest hours */
+.frm-rest {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+
+	.frm-bar {
+		padding: 0;
+	}
+}
+
+.frm-sub {
+	color: var(--t2);
+	font-size: 12px;
+}
+
+.frm-windows {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.frm-window {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-ctl);
+}
+
+.frm-times {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.frm-to {
+	color: var(--t3);
+}
+
+.frm-times input {
+	width: 64px;
+	min-width: 0;
+}
+
+.frm-boxes {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+/* commands: the gates and what to run in a terminal */
+.frm-commands {
+	padding: 10px 12px;
+
+	ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 6px;
+		margin: 4px 0 0;
+		padding: 0;
+		list-style: none;
+	}
+}
+
+.frm-gate {
+	padding: 1px 6px;
+	border: 1px solid var(--l1);
+	border-radius: var(--r-ctl);
+}
+
+.frm-command {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 12px;
+
+	code {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-family: var(--mono);
+		font-size: 12px;
+		user-select: text;
+	}
+}
+
+/* machines */
+.hosts {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.host {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.host-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.host-state {
+	color: var(--t3);
+	font-size: 12px;
+
+	&.offline {
+		color: var(--warn);
+	}
+}
+
+.host-load:not([hidden]) {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.host-values {
+	display: flex;
+	flex-direction: column;
+	line-height: 28px;
+}
+
+.host-tasks:empty {
+	display: none;
+}
+
+@media (max-width: 599px) {
+	.frm-page:not([hidden]) {
+		padding: 16px 12px 32px;
+	}
+
+	.frm-row:not([hidden]) {
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.frm-label {
+		width: auto;
+		line-height: normal;
+	}
+
+	.frm-cards {
+		grid-template-columns: 1fr;
+	}
+}

@@ -1,0 +1,406 @@
+/* The automation page: tabs over one scrolling column. */
+
+.automation {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.auto-strip {
+	flex: none;
+	display: flex;
+	padding: 0 8px;
+	overflow-x: auto;
+	border-bottom: 1px solid var(--l1);
+}
+
+/* the kit's underline tabs come without any room of their own */
+.auto-tab {
+	height: 36px;
+	padding: 0 12px;
+	border-radius: var(--r-chip) var(--r-chip) 0 0;
+	font-size: 13px;
+	white-space: nowrap;
+}
+
+.auto-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
+.auto-panel,
+.auto-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.auto-panel {
+	max-width: 880px;
+	margin: 0 auto;
+	padding: 16px;
+}
+
+.auto-card,
+.auto-list {
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-4);
+	border: 1px solid var(--l1);
+	border-radius: var(--r-card);
+}
+
+/* A line between the rows that show, whatever a filter hides. */
+.auto-list > :not([hidden]) ~ :not([hidden]),
+.auto-card > :not([hidden]) ~ :not([hidden]) {
+	border-top: 1px solid var(--l1);
+}
+
+.auto-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.auto-card > .auto-title {
+	padding: 10px 12px;
+}
+
+.auto-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 8px 12px;
+
+	& > p {
+		flex-basis: 100%;
+		margin: 0 0 0 104px;
+	}
+}
+
+.auto-key {
+	flex: none;
+	width: 96px;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.auto-value {
+	flex: 1;
+	min-width: 0;
+}
+
+code.auto-value,
+pre.auto-value {
+	font-family: var(--mono);
+	font-size: 12px;
+	word-break: break-all;
+}
+
+pre.auto-value {
+	margin: 0;
+	padding: 6px 8px;
+	background: var(--fill-1);
+	border-radius: var(--r-ctl);
+	white-space: pre-wrap;
+}
+
+.auto-foot {
+	display: flex;
+	justify-content: center;
+	padding: 4px 12px;
+}
+
+.auto-card > .auto-foot {
+	justify-content: flex-end;
+	padding: 8px 12px;
+}
+
+.auto-filter {
+	display: flex;
+}
+
+.auto-item {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 10px 12px;
+}
+
+.auto-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+/* the first line of a row and its buttons share one height, so one center */
+.auto-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-height: 24px;
+	max-width: 100%;
+}
+
+.auto-name {
+	min-width: 0;
+	font-weight: 600;
+	overflow-wrap: break-word;
+}
+
+.auto-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.auto-code {
+	min-width: 0;
+	color: var(--t3);
+	font-family: var(--mono);
+	font-size: 12px;
+	word-break: break-all;
+}
+
+.auto-text {
+	margin: 0;
+	overflow: hidden;
+	color: var(--t2);
+	line-clamp: 2;
+	overflow-wrap: break-word;
+}
+
+.auto-facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+	max-width: 100%;
+	color: var(--t3);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.auto-next.bad {
+	color: var(--bad);
+}
+
+.auto-note {
+	color: light-dark(#8a5a00, #f5a524);
+	font-size: 12px;
+}
+
+.auto-hint {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.auto-link {
+	min-width: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	color: var(--accent);
+	font: inherit;
+	text-align: left;
+	overflow-wrap: break-word;
+	cursor: pointer;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+.auto-acts {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+	height: 24px;
+}
+
+.auto-time {
+	color: var(--t3);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.auto-empty {
+	margin: 0;
+	padding: 24px 12px;
+	color: var(--t3);
+	text-align: center;
+}
+
+/* in the dialogs */
+.form-control {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.form-error {
+	color: var(--bad);
+	font-size: 12px;
+}
+
+.auto-preview {
+	margin: 0;
+	color: var(--t2);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.form > p.auto-note {
+	margin: 0;
+}
+
+/* The reports page: the list beside the chosen report. */
+
+.reports {
+	display: flex;
+	height: 100%;
+}
+
+.report-side {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 280px;
+	min-height: 0;
+	padding: 8px;
+	border-right: 1px solid var(--l1);
+}
+
+.report-list {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	overflow: auto;
+}
+
+.report-day {
+	flex: none;
+	margin: 8px 8px 4px;
+	color: var(--t3);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.report-row {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 8px;
+	background: transparent;
+	border: 0;
+	border-radius: var(--r-ctl);
+	color: var(--t1);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+
+	&.on {
+		background: var(--fill-3);
+	}
+}
+
+.report-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.report-main {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+.report-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--l1);
+}
+
+.report-names {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.report-title {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	overflow-wrap: break-word;
+}
+
+.report-about {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.report-body,
+.report-loading {
+	max-width: 760px;
+	padding: 16px;
+}
+
+@media (max-width: 759px) {
+	.auto-item {
+		flex-wrap: wrap;
+	}
+
+	.auto-acts {
+		flex-basis: 100%;
+	}
+
+	.auto-key {
+		width: 100%;
+	}
+
+	.auto-line > p {
+		margin-left: 0;
+	}
+
+	.reports {
+		flex-direction: column;
+	}
+
+	.report-side {
+		width: 100%;
+		max-height: 40vh;
+		border-right: 0;
+		border-bottom: 1px solid var(--l1);
+	}
+}

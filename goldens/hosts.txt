@@ -1,0 +1,8 @@
+# The machines page, wide and on a phone.
+size 1200 1100
+click "#nav-hosts"
+wait 300
+shot hosts
+size 390 844
+wait 300
+shot hosts-phone

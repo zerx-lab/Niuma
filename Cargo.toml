@@ -1,0 +1,50 @@
+[workspace]
+members = ["crates/niuma-core", "crates/niuma-hub", "crates/niuma-acp", "crates/niumad"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+niuma-core = { path = "crates/niuma-core" }
+niuma-hub = { path = "crates/niuma-hub" }
+niuma-acp = { path = "crates/niuma-acp" }
+
+anyhow = "1"
+jiff = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+
+[package]
+name = "niuma"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+brayer = { git = "https://github.com/zerx-lab/brayer", tag = "v0.1.1" }
+# Only turns on `brayer::window::system` (notifications, file dialog, links).
+# The rev is the one brayer pins: change them together.
+stencil-window = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037", features = ["system"] }
+png = "0.18"
+jiff.workspace = true
+niuma-acp.workspace = true
+niuma-core.workspace = true
+niuma-hub.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale = "0.3"
+tokio.workspace = true
+
+[dev-dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = "0.30"
+
+[profile.dev]
+opt-level = 1
+debug = false

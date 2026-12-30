@@ -1,0 +1,6 @@
+# 主界面:总览,默认窗口尺寸与手机尺寸
+wait 300
+shot main
+size 390 844
+wait 300
+shot main-phone

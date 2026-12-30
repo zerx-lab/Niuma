@@ -1,0 +1,38 @@
+# Settings sections; tall, so that each shows whole.
+size 1200 1100
+key cmd+,
+wait 300
+shot settings-general
+click "#section-members"
+wait 300
+shot settings-members
+click "#member-add"
+wait 300
+shot settings-member-new
+click "#section-runtimes"
+wait 300
+shot settings-runtimes
+click "#section-accounts"
+wait 300
+shot settings-accounts
+click "#section-rest"
+wait 300
+shot settings-rest
+click "#section-notify"
+wait 300
+shot settings-notify
+click "#section-safety"
+wait 300
+shot settings-safety
+size 390 844
+wait 300
+shot settings-phone-safety
+click "#section-general"
+wait 300
+shot settings-phone-general
+click "#section-runtimes"
+wait 300
+shot settings-phone-runtimes
+click "#section-rest"
+wait 300
+shot settings-phone-rest

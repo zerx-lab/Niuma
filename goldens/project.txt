@@ -1,0 +1,20 @@
+# Project settings, from top to webhooks, rest hours and the end; then a phone.
+size 1200 900
+click "#project-tern"
+wait 300
+click "#project-settings"
+wait 300
+shot project-top
+hover "#view"
+wheel 0 900
+wait 300
+shot project-webhooks
+click "#project-rest"
+wait 300
+hover "#view"
+wheel 0 1200
+wait 300
+shot project-rest
+size 390 844
+wait 300
+shot project-phone

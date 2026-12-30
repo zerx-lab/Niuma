@@ -1,0 +1,190 @@
+# 英文界面:在通用设置里切到 English,再看每个主页面和几个对话框,桌面和手机尺寸,最后退出看登录页
+size 1200 1100
+key cmd+,
+wait 300
+click "#owner-language [data-m='en']"
+click "#general-save"
+wait 500
+shot settings-general
+size 1200 760
+wait 300
+shot settings-general-saved
+click "#section-members"
+wait 300
+shot settings-members
+click "#member-add"
+wait 300
+shot settings-member-new
+click "#section-runtimes"
+wait 300
+shot settings-runtimes
+click "#section-accounts"
+wait 300
+shot settings-accounts
+click "#section-rest"
+wait 300
+shot settings-rest
+click "#section-notify"
+wait 300
+shot settings-notify
+click "#section-safety"
+wait 300
+shot settings-safety
+click "#nav-overview"
+wait 300
+shot overview
+click "#view-switch [data-m='board']"
+wait 300
+shot overview-board
+click "#view-switch [data-m='list']"
+wait 300
+shot overview-list
+click "#view-switch [data-m='main']"
+click "#nav-chat"
+wait 500
+shot chat
+click "#project-tern"
+wait 500
+shot project
+click "#view-switch [data-m='board']"
+wait 300
+shot project-board
+click "#view-switch [data-m='main']"
+click "#project-settings"
+wait 500
+shot project-settings
+click "#row-T-0012"
+wait 3200
+shot task-running
+key cmd+k
+type "启动时缓存"
+key Enter
+wait 300
+shot task-blocked
+click "#nav-automation"
+wait 300
+shot automation-routines
+click "#page-add-routine"
+wait 300
+shot routine-dialog
+key Escape
+wait 300
+click "#auto-tabs [data-m='github']"
+wait 300
+shot automation-github
+click "#auto-tabs [data-m='hooks']"
+wait 300
+shot automation-hooks
+click "#auto-tabs [data-m='deliveries']"
+wait 300
+shot automation-deliveries
+click "#nav-reports"
+wait 300
+click "[id='report-reports/shop/payment.md']"
+wait 300
+shot reports
+click "#nav-hosts"
+wait 300
+shot hosts
+key cmd+n
+wait 300
+shot new-task
+key Escape
+wait 300
+click "#new-project"
+wait 300
+shot new-project
+key Escape
+wait 300
+key cmd+k
+wait 300
+shot palette
+key Escape
+wait 300
+click "#rest-menu"
+wait 300
+shot rest-menu
+key Escape
+wait 300
+
+size 390 844
+key cmd+k
+type "Overview"
+key Enter
+wait 300
+shot phone-overview
+click "#view-switch [data-m='board']"
+wait 300
+shot phone-overview-board
+click "#view-switch [data-m='list']"
+wait 300
+shot phone-overview-list
+click "#view-switch [data-m='main']"
+click "#toggle-sidebar"
+wait 300
+shot phone-drawer
+click "#nav-chat"
+wait 500
+shot phone-chat
+key cmd+k
+type "Tern"
+key Enter
+wait 500
+shot phone-project
+click "#project-settings"
+wait 500
+shot phone-project-settings
+key cmd+k
+type "启动时缓存"
+key Enter
+wait 300
+shot phone-task
+key cmd+k
+type "Automation"
+key Enter
+wait 300
+shot phone-automation
+click "#auto-tabs [data-m='deliveries']"
+wait 300
+shot phone-deliveries
+key cmd+k
+type "Reports"
+key Enter
+wait 300
+shot phone-reports
+key cmd+k
+type "Machines"
+key Enter
+wait 300
+shot phone-hosts
+key cmd+,
+wait 300
+shot phone-settings-general
+click "#section-members"
+wait 300
+shot phone-settings-members
+click "#section-runtimes"
+wait 300
+shot phone-settings-runtimes
+click "#section-rest"
+wait 300
+shot phone-settings-rest
+click "#section-safety"
+wait 300
+shot phone-settings-safety
+key cmd+n
+wait 300
+shot phone-new-task
+key Escape
+wait 300
+
+size 1200 760
+click "#foot-menu"
+wait 300
+key End
+key Enter
+wait 500
+shot login
+size 390 844
+wait 300
+shot phone-login

@@ -1,0 +1,35 @@
+[package]
+name = "niumad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+include_dir = "0.7"
+jiff.workspace = true
+niuma-acp.workspace = true
+niuma-core.workspace = true
+niuma-hub.workspace = true
+rand = "0.10"
+regex-lite = "0.1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "socks", "system-proxy"] }
+rmcp = { version = "3", features = ["server", "transport-io"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+sys-locale = "0.3"
+sysinfo = "0.40"
+tokio.workspace = true
+toml = "1"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+rmcp = { version = "3", features = ["client"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

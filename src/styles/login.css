@@ -1,0 +1,87 @@
+/* The login page: one narrow column. */
+
+.login {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	width: 100%;
+	max-width: 360px;
+	margin: 0 auto;
+	padding: 48px 16px;
+}
+
+.login-title {
+	margin: 0;
+	font-size: 18px;
+	font-weight: 600;
+}
+
+.login-row,
+.login-code:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.login-row[hidden] {
+	display: none;
+}
+
+.login-code:not([hidden]) {
+	gap: 16px;
+}
+
+.login-label {
+	color: var(--t2);
+	font-size: 12px;
+}
+
+.login-hub:not([hidden]),
+.login-resend:not([hidden]) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.login-hub-url {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--t2);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.login-actions:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+
+	.btn {
+		justify-content: center;
+	}
+}
+
+.login-resend .btn[hidden] {
+	display: none;
+}
+
+.login-resend:not([hidden]) {
+	justify-content: flex-end;
+}
+
+.login-note {
+	margin: 0;
+	color: var(--t2);
+}
+
+.login-countdown {
+	color: var(--t3);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.login-error {
+	margin: 0;
+	color: var(--bad);
+	font-size: 12px;
+}

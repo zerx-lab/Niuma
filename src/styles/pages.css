@@ -1,0 +1,163 @@
+/* The header in the bar and what every page shares. */
+
+.page-title {
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	font-size: 14px;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-meta {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--t3);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-actions {
+	flex: none;
+	display: flex;
+	gap: 8px;
+}
+
+/* The kit leaves room after a segmented control; the header has its own gap. */
+.seg.mode-seg.view-switch,
+.seg.mode-seg.board-group {
+	flex: none;
+	margin: 0;
+}
+
+/* The content of the overview, a project and the team's channel: what is in it
+   scrolls by itself. */
+.page-body:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
+
+/* On a phone the switch of views, and the line of the team's channel, take a
+   row of their own under the bar. */
+@media (max-width: 759px) {
+	.bar:has(.view-switch, .chat-about) {
+		flex-wrap: wrap;
+		row-gap: 6px;
+		height: auto;
+		/* the first row stays where the bar of one row has it */
+		padding: 9.5px 8px 6px;
+
+		html.csd & {
+			padding-right: 8px;
+
+			.page-actions {
+				margin-right: 96px;
+			}
+		}
+
+		.bar-page {
+			display: contents;
+		}
+
+		.page-title {
+			flex: 1 1 0;
+		}
+
+		.page-meta {
+			display: none;
+		}
+
+		.page-meta.chat-about {
+			display: block;
+			flex: 0 0 100%;
+			order: 1;
+		}
+
+		.seg.view-switch {
+			order: 1;
+			width: 100%;
+		}
+	}
+}
+
+.state {
+	display: flex;
+	justify-content: center;
+	padding: 64px 24px;
+}
+
+.skeleton {
+	width: 100%;
+	max-width: 560px;
+}
+
+/* Only the section's own page scrolls, so the list of sections stays put. */
+.settings {
+	display: flex;
+	height: 100%;
+
+	.state {
+		flex: 1;
+		min-width: 0;
+		align-self: flex-start;
+	}
+}
+
+.sections {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	width: 176px;
+	padding: 8px;
+	overflow-y: auto;
+	border-right: 1px solid var(--l1);
+}
+
+.section-scroll {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+@media (max-width: 759px) {
+	.settings {
+		flex-direction: column;
+	}
+
+	.sections {
+		flex-direction: row;
+		width: 100%;
+		overflow-x: auto;
+		border-right: 0;
+		border-bottom: 1px solid var(--l1);
+
+		.row {
+			width: auto;
+		}
+	}
+}
+
+/* fields of the dialogs */
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.form-row {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.form-label {
+	color: var(--t2);
+	font-size: 12px;
+}

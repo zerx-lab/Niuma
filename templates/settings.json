@@ -1,0 +1,110 @@
+{
+  "owner": {
+    "name": "",
+    "github": "",
+    "language": "zh",
+    "timezone": "Asia/Shanghai"
+  },
+  "autonomy": "onboarding",
+  "members": {},
+  "runtime_order": [
+    "claude",
+    "codex",
+    "omp"
+  ],
+  "runtimes": {},
+  "accounts": [],
+  "brain": {
+    "runtime": null,
+    "model": null
+  },
+  "judge": {
+    "enabled": true,
+    "runtime": null,
+    "model": null
+  },
+  "rest": {
+    "enabled": true,
+    "windows": [
+      {
+        "days": [],
+        "start": "23:00",
+        "end": "09:00"
+      }
+    ],
+    "except": {
+      "owner_urgent": true,
+      "chat": true,
+      "webhook_urgent": false
+    },
+    "manual": null
+  },
+  "idle": {
+    "mode": "menu",
+    "after_minutes": 20,
+    "cooldown_minutes": 180
+  },
+  "routines": {
+    "daily-report": {
+      "every": "weekdays 18:30",
+      "member": "reporter",
+      "prompt": "Write today's short report for each project that had something happen, then finish with a five-line summary.",
+      "disabled": false,
+      "readonly": true,
+      "heavy": false
+    },
+    "weekly-report": {
+      "every": "weekly FRI 17:00",
+      "member": "reporter",
+      "prompt": "Write this week's report for each project from the journal, finished tasks and daily reports, then finish with a five-line summary. Do not submit it anywhere else.",
+      "disabled": false,
+      "readonly": true,
+      "heavy": false
+    },
+    "focus-check": {
+      "every": "weekly MON 09:30",
+      "member": "chief-of-staff",
+      "prompt": "Weekly focus check. Read memory/focus.md and last week's journal and reports. Finish with needs_decision listing what to keep, drop and add, each with evidence. After the answer, rewrite memory/focus.md, dated.",
+      "disabled": false,
+      "readonly": true,
+      "heavy": false
+    },
+    "evolve": {
+      "every": "daily 20:30",
+      "member": "architect",
+      "prompt": "Look at the last seven days of failures, blocked tasks and the owner's corrections. Tidy memory, and propose at most a few changes to members and policies, only where the evidence supports them.",
+      "disabled": false,
+      "readonly": false,
+      "heavy": false
+    }
+  },
+  "runs": {
+    "timeout_minutes": 90,
+    "checkpoint_minutes": 10,
+    "stall_minutes": 20,
+    "max_attempts": 3,
+    "max_followup_depth": 4,
+    "reminders": 2
+  },
+  "resources": {
+    "disk_min_gb": 30.0,
+    "disk_hard_min_gb": 5.0,
+    "mem_min_pct": 10.0,
+    "mem_low_pct": 20.0,
+    "mem_per_agent_gb": 6.0,
+    "load_mid": 0.7,
+    "load_high": 0.9,
+    "heavy_max_load": 0.5,
+    "owner_parallel": null
+  },
+  "hosts": {},
+  "notify": {
+    "decisions": true,
+    "results": true,
+    "logins": true
+  },
+  "gates": {
+    "extra": []
+  },
+  "mcp_servers": []
+}

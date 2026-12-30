@@ -1,0 +1,115 @@
+# 自动化的四个标签页和对话框,空、出错、长文本的样子,报告页,以及手机尺寸
+click "#nav-automation"
+wait 300
+shot automation-routines
+click "#page-add-routine"
+wait 300
+click ".mdl-go"
+wait 300
+shot automation-routine-errors
+click "#routine-name"
+type "周五下午汇总本周所有项目的进展并整理成可以直接发给客户的周报"
+click "#routine-prompt"
+type "把这周每个项目做完的事、没做完的事和原因、下周打算做什么分别列出来,每条附上任务编号和 PR 链接,写成一份可以直接发给客户的周报放到 reports/general/ 下。"
+click "#routine-time"
+key cmd+a
+type "02:00"
+wait 300
+shot automation-routine-dialog
+size 390 844
+wait 300
+shot automation-routine-dialog-phone
+size 1200 760
+wait 300
+click ".mdl-go"
+wait 300
+shot automation-routines-long
+size 390 844
+wait 300
+shot automation-routines-phone
+size 1200 760
+wait 300
+click "#routine-daily-check-delete"
+wait 300
+shot automation-routine-delete
+click ".mdl-go"
+wait 300
+click "#routine-deps-delete"
+wait 300
+click ".mdl-go"
+wait 300
+click "#routine-周五下午汇总本周所有项目的进展并整理成可以直接发给客户的周报-delete"
+wait 300
+click ".mdl-go"
+wait 300
+shot automation-routines-empty
+click "#auto-tabs [data-m='github']"
+click "#github-new-secret"
+wait 300
+shot automation-github-confirm
+click ".mdl-go"
+wait 300
+shot automation-github
+size 390 844
+wait 300
+shot automation-github-phone
+size 1200 760
+wait 300
+click "#auto-tabs [data-m='hooks']"
+click "#page-add-hook"
+wait 300
+click "#hook-name"
+type "磁盘告警"
+click "#hook-id"
+type "disk"
+click "#hook-instructions"
+type "清理构建缓存"
+wait 300
+shot automation-hook-dialog
+click ".mdl-go"
+wait 2500
+shot automation-hooks
+size 390 844
+wait 300
+shot automation-hooks-phone
+size 1200 760
+wait 300
+click "#hook-disk-delete"
+wait 300
+shot automation-hook-delete
+click ".mdl-go"
+wait 300
+click "#hook-monitor-delete"
+wait 300
+click ".mdl-go"
+wait 300
+shot automation-hooks-empty
+click "#auto-tabs [data-m='deliveries']"
+wait 300
+shot automation-deliveries
+size 390 844
+wait 300
+shot automation-deliveries-phone
+size 1200 760
+wait 300
+click "#delivery-filter [data-m='failed']"
+click "#delivery-d-0-replay"
+wait 300
+shot automation-deliveries-none-failed
+click "#delivery-filter [data-m='all']"
+wait 2000
+shot automation-deliveries-replayed
+click "#nav-reports"
+wait 300
+click "[id='report-reports/shop/payment.md']"
+wait 300
+shot reports
+size 390 844
+wait 300
+shot reports-phone
+size 1200 760
+wait 300
+click "#report-search"
+type "没有这份"
+wait 300
+shot reports-no-match

@@ -1,0 +1,20 @@
+[package]
+name = "niuma-hub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.23"
+futures-util = { version = "0.3", features = ["sink"] }
+hyper-util = { version = "0.1.23", default-features = false, features = ["client-proxy", "client-proxy-system"] }
+jiff.workspace = true
+niuma-core.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "socks", "system-proxy"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-socks = "0.5"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+tracing.workspace = true

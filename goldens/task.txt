@@ -1,0 +1,61 @@
+# 任务页和任务列表:运行中、等决定、已完成的任务,列表,手机宽度
+click "#row-T-0012"
+wait 3200
+shot running
+click "#live-test .task-fold"
+wait 300
+shot running-tool
+key cmd+k
+type "启动时缓存"
+key Enter
+wait 300
+shot blocked
+key cmd+k
+type "修复登录过期"
+key Enter
+wait 300
+shot finished
+click "#run-1 .task-fold"
+wait 300
+shot finished-run
+key cmd+k
+type "全部任务"
+key Enter
+wait 300
+shot list
+click "#task-search"
+type "不存在的任务"
+wait 400
+shot list-empty
+size 390 844
+key cmd+a
+key Backspace
+wait 400
+shot list-phone
+click "#task-T-0012"
+wait 3200
+shot task-phone
+click "#toggle-sidebar"
+wait 300
+click "#nav-overview"
+wait 300
+size 1200 760
+key cmd+n
+wait 300
+type "把设置页、项目设置页和机器页里所有的长文本输入框换成可以自动增高的版本,并在窄屏下检查换行和滚动是否正常,顺便补上键盘操作和无障碍标签"
+click "#task-details"
+type "背景:几个页面的输入框高度固定,长内容只能看到最后两行。参考链接 https://github.com/zerx-lab/niuma/issues/1234567890/comments/very-long-path-without-any-spaces-at-all-to-check-wrapping"
+click ".mdl-go"
+wait 300
+key cmd+k
+type "长文本输入框"
+key Enter
+wait 300
+click "#task-composer"
+type "补充一句:这条留言故意写得很长,用来检查讨论区在一行放不下的时候能不能正常换行,而不是撑破页面或者被右边的属性栏盖住。"
+key Enter
+wait 300
+shot long
+size 390 844
+wait 300
+shot long-phone

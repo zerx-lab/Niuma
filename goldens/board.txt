@@ -1,0 +1,80 @@
+# 查看工作的几种方式:收件箱、按状态和按项目的看板、项目看板、列表、团队聊天,没有要处理的事时的收件箱,以及各自的手机尺寸
+wait 300
+shot inbox
+key cmd+2
+wait 300
+shot board-status
+key Down
+key Right
+wait 300
+shot board-focus
+click "#board-group [data-m=project]"
+wait 300
+shot board-projects
+hover "#board-T-0012"
+down
+hover "#col-p-shop .board-head"
+hover "#col-p-shop .board-count"
+wait 300
+shot board-dragging
+up
+wait 500
+shot board-moved
+click "#project-tern"
+key cmd+2
+wait 300
+shot project-board
+key cmd+3
+wait 300
+shot project-list
+click "#nav-overview"
+key cmd+3
+wait 300
+shot list
+click "#nav-chat"
+wait 300
+shot team-chat
+size 390 844
+wait 300
+shot team-chat-phone
+click "#toggle-sidebar"
+wait 300
+click "#nav-overview"
+wait 300
+shot list-phone
+click "#view-switch [data-m=board]"
+wait 300
+shot board-projects-phone
+click "#board-group [data-m=status]"
+wait 300
+shot board-status-phone
+click "#view-switch [data-m=main]"
+wait 300
+shot inbox-phone
+click "#toggle-sidebar"
+wait 300
+click "#project-tern"
+wait 300
+click "#view-switch [data-m=board]"
+wait 300
+shot project-board-phone
+click "#view-switch [data-m=main]"
+wait 300
+shot project-chat-phone
+size 1200 760
+key cmd+k
+type "总览"
+key Enter
+wait 300
+click "#dcard-D-0003-opt-1"
+wait 300
+click "#dcard-D-0004-opt-1"
+wait 300
+click "#dcard-D-0005-none"
+wait 300
+click "#dcard-P-0001-none"
+wait 3000
+shot quiet
+size 390 844
+wait 300
+shot quiet-phone
