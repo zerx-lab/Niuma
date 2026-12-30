@@ -358,7 +358,12 @@ fn gh_api_reads<'a>(mut args: impl Iterator<Item = &'a str>) -> bool {
                 None => (long, None),
             };
             let flag = match name {
-                "include" | "paginate" | "silent" | "slurp" | "verbose" => continue,
+                "allow-escape-sequences"
+                | "include"
+                | "paginate"
+                | "silent"
+                | "slurp"
+                | "verbose" => continue,
                 "method" => 'X',
                 "field" | "raw-field" => 'f',
                 "header" | "jq" | "template" | "preview" | "hostname" | "cache" => 'H',
@@ -460,6 +465,7 @@ mod tests {
             "search issues crash",
             "api repos/o/r/pulls",
             "api -i -X GET search/issues -f q=x",
+            "api --allow-escape-sequences repos/o/r/actions/jobs/1/logs",
             "api graphql -f query=query{viewer{login}}",
             "auth status",
             "pr --help",
@@ -476,6 +482,7 @@ mod tests {
             "auth token",
             "auth status --show-token",
             "api repos/o/r/issues -f title=x",
+            "api --allow-escape-sequences repos/o/r/issues -f title=x",
             "api -XPOST repos/o/r/issues",
             "api -iX DELETE repos/o/r",
             "api repos/o/r/issues --input body.json",
