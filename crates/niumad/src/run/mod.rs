@@ -38,6 +38,7 @@ use crate::{
     ctx::Ctx,
     gate::{self, Policy, Shims},
     github::{self, forgejo},
+    home::niumad_path,
     runtimes,
     tasks::{self, Outcome, tr},
     tools::{RunKey, ToolBox, ToolDef, Tools as _, finish_tool},
@@ -1131,7 +1132,7 @@ impl Run {
     fn servers(&self, key: &RunKey, public: bool) -> Result<Vec<McpServer>> {
         let mut servers = vec![McpServer::Stdio {
             name: "niuma".to_owned(),
-            command: std::env::current_exe().context("cannot tell where niumad is")?,
+            command: niumad_path()?,
             args: vec!["mcp".to_owned()],
             env: vec![("NIUMA_RUN".to_owned(), serde_json::to_string(key)?)],
         }];

@@ -14,7 +14,7 @@ use niuma_acp::{Answer, PermissionRequest};
 use niuma_core::gates::{self, Gate};
 use serde::{Deserialize, Serialize};
 
-use crate::home::Home;
+use crate::home::{Home, niumad_path};
 
 const PROGRAMS: [&str; 6] = ["git", "gh", "cargo", "npm", "bun", "pnpm"];
 /// A file that marks a folder of shims, so that the real program is not looked
@@ -44,8 +44,7 @@ impl Shims {
     /// first on a run's `PATH`.
     pub fn install(home: &Home) -> Result<PathBuf> {
         let folder = home.path("shims");
-        let niumad = std::env::current_exe().context("cannot tell where niumad is")?;
-        write_shims(&folder, &niumad)?;
+        write_shims(&folder, &niumad_path()?)?;
         Ok(folder)
     }
 }

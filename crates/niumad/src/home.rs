@@ -9,6 +9,22 @@ use std::{
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+/// Where `niumad` is installed. An update replaces the file while the daemon
+/// runs; the path then leads to the new one.
+pub(crate) fn niumad_path() -> Result<PathBuf> {
+    std::env::current_exe()
+        .map(replaced)
+        .context("cannot tell where niumad is")
+}
+
+/// Linux marks the path of a program whose file is gone.
+fn replaced(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|exe| exe.strip_suffix(" (deleted)")) {
+        Some(path) if !exe.exists() => PathBuf::from(path),
+        _ => exe,
+    }
+}
+
 const FOLDERS: [&str; 5] = ["data", "work", "sessions", "logs", "accounts"];
 const CONFIG: &str = "niuma.toml";
 
@@ -109,4 +125,16 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_updated_program_is_found_at_its_old_path() {
+        let program = PathBuf::from("/nowhere/bin/niumad");
+        assert_eq!(replaced("/nowhere/bin/niumad (deleted)".into()), program);
+        assert_eq!(replaced(program.clone()), program);
+    }
 }
