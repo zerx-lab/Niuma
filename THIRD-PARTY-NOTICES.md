@@ -1,6 +1,7 @@
 # Third-party notices
 
-Parts of Niuma are ported from the projects below. All three are under the MIT License, whose text is at the end.
+Niuma is licensed under the [GNU AGPL v3.0](LICENSE). Parts of it are ported from the projects below. All three are
+under the MIT License, whose text is at the end.
 
 ## Noop
 
