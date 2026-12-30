@@ -419,6 +419,9 @@ impl Actor {
     fn command(&mut self, command: Command) {
         match command {
             Command::UseHub { url } => {
+                // What the last hub still answers is not about this one.
+                self.epoch += 1;
+                self.lanes.clear();
                 let url = normalize_url(&url);
                 self.url = Some(url.clone());
                 self.emit(Message::Hub(url));
@@ -1247,6 +1250,7 @@ mod tests {
                     Message::Settings(s) => format!("settings {}", s.owner.name),
                     Message::SignedOut => "signed out".to_owned(),
                     Message::Failed(words) => words.clone(),
+                    Message::LoginStarted(delivery) => format!("code by {delivery:?}"),
                     _ => String::new(),
                 });
                 self.store.apply(message);
@@ -1366,6 +1370,45 @@ mod tests {
             .collect();
         assert_eq!(saved.len(), 2);
         assert!(saved[0].contains("\"first\""), "{saved:?}");
+    }
+
+    #[test]
+    fn a_late_answer_of_the_last_hub_is_not_taken_for_the_new_one() {
+        let login = |delivery: &'static str, delay| {
+            Server::new(move |_, path| {
+                if path == "/api/auth/start" {
+                    (200, json!({ "delivery": delivery }), delay)
+                } else {
+                    (401, json!({ "error": "unauthorized" }), 0)
+                }
+            })
+        };
+        let (last, new) = (login("email", 300), login("cli", 0));
+        let mut app = App::open("late", &last);
+        app.wait("the sign out", |app| {
+            app.store.connection == Connection::SignedOut
+        });
+        let start = || Command::StartLogin {
+            email: "a@b.co".to_owned(),
+        };
+        app.remote.send(start());
+        app.wait("the first request", |_| {
+            let requests = last.requests.lock().expect("the log");
+            requests.iter().any(|r| r.contains("/api/auth/start"))
+        });
+        app.remote.send(Command::UseHub {
+            url: new.url.clone(),
+        });
+        app.remote.send(start());
+        app.wait("the new hub's answer", |app| app.store.login.is_some());
+        thread::sleep(Duration::from_millis(400));
+        app.take();
+        let codes: Vec<&String> = app
+            .told
+            .iter()
+            .filter(|t| t.starts_with("code by"))
+            .collect();
+        assert_eq!(codes, ["code by Cli"]);
     }
 
     #[test]
