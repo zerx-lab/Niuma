@@ -416,6 +416,59 @@ mod tests {
         }
     }
 
+    /// Lets worker threads and the app's clock go on until the draft's files
+    /// read `wanted`.
+    fn wait_for_files(session: &mut Session<Niuma>, wanted: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            run(session, &["wait 100"]);
+            let files = text(session, "composer-files");
+            if files.contains(wanted) {
+                return;
+            }
+            assert!(std::time::Instant::now() < until, "{files}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_dropped_file_arrives_although_its_page_was_left() {
+        let mut session = open();
+        run(
+            &mut session,
+            &[
+                "click \"#project-tern\"",
+                "wait 300",
+                "drop \"#composer\" file Cargo.toml",
+                "click \"#nav-overview\"",
+                "wait 300",
+            ],
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        run(
+            &mut session,
+            &["wait 300", "click \"#project-tern\"", "wait 300"],
+        );
+        // Its size stands where the progress was.
+        wait_for_files(&mut session, " KB");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_pipe_is_refused_and_does_not_hold_the_window() {
+        let pipe = std::env::temp_dir().join(format!("niuma-pipe-{}", std::process::id()));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.expect("mkfifo").success());
+        let mut session = open();
+        let drop = format!("drop \"#composer\" file {}", pipe.display());
+        run(
+            &mut session,
+            &["click \"#project-tern\"", "wait 300", &drop],
+        );
+        wait_for_files(&mut session, text::FILE_UNREADABLE.get());
+        std::fs::remove_file(&pipe).expect("the pipe");
+    }
+
     #[test]
     fn groups_follow_the_project_order_with_waiting_and_running_work_first() {
         let mut session = open();

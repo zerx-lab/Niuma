@@ -5,8 +5,10 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
+    sync::mpsc::{self, TryRecvError},
+    thread,
 };
 
 use brayer::{
@@ -78,7 +80,31 @@ struct Attached {
     upload: Upload,
 }
 
+impl Attached {
+    /// Takes what reading the file gave.
+    fn take(&mut self, bytes: Result<Vec<u8>, Text>) {
+        let bytes = bytes.and_then(|bytes| {
+            self.size = bytes.len() as u64;
+            if self.size > MEDIA_MAX {
+                Err(text::FILE_TOO_LARGE)
+            } else {
+                Ok(bytes)
+            }
+        });
+        self.upload = match bytes {
+            Ok(bytes) => Upload::Ready(bytes),
+            Err(reason) => Upload::Failed {
+                bytes: Vec::new(),
+                reason,
+            },
+        };
+    }
+}
+
 enum Upload {
+    Reading,
+    /// Read; the channel's page starts the upload.
+    Ready(Vec<u8>),
     /// `from` is how many uploads had arrived when this one started.
     Sending {
         bytes: Vec<u8>,
@@ -726,6 +752,7 @@ impl Feed {
             }
             settle_uploads(&mut channel.files, &store.uploads, failed);
         }
+        start_uploads(doc, &shared);
         render_files(doc, &shared);
 
         let waiting = shared.memory.borrow().channels[&shared.key]
@@ -931,7 +958,13 @@ fn listen(doc: &mut Document, shared: &Rc<Shared>, field: NodeId, attach: NodeId
     doc.on_action::<Incoming>(composer, move |doc, incoming| {
         match incoming {
             Incoming::Paths(paths) => add_paths(doc, &held, paths),
-            Incoming::Image { name, png } => add_file(doc, &held, name.clone(), Ok(png.clone())),
+            Incoming::Image { name, png } => {
+                let mut file = new_file(&held, name.clone());
+                file.take(Ok(png.clone()));
+                with_channel(&held, |channel| channel.files.push(file));
+                start_uploads(doc, &held);
+                render_files(doc, &held);
+            }
         }
         true
     });
@@ -1106,65 +1139,108 @@ fn render_outbox(doc: &mut Document, shared: &Rc<Shared>) {
 }
 
 fn add_paths(doc: &mut Document, shared: &Rc<Shared>, paths: &[PathBuf]) {
+    if paths.is_empty() {
+        return;
+    }
+    let mut wanted = Vec::with_capacity(paths.len());
     for path in paths {
         let name = path
             .file_name()
             .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
             .into_owned();
-        let bytes = match std::fs::metadata(path) {
-            Ok(file) if file.len() > MEDIA_MAX => Err(text::FILE_TOO_LARGE),
-            _ => std::fs::read(path).map_err(|_| text::FILE_UNREADABLE),
+        let file = new_file(shared, name);
+        wanted.push((file.id.clone(), path.clone()));
+        with_channel(shared, |channel| channel.files.push(file));
+    }
+    render_files(doc, shared);
+
+    // Not here: a file in the cloud or on another machine may take minutes.
+    let (send, files) = mpsc::channel();
+    let wake = doc.work_wake();
+    thread::spawn(move || {
+        for (id, path) in wanted {
+            if send.send((id, read_file(&path))).is_err() {
+                return;
+            }
+            wake.wake();
+        }
+    });
+    // The draft outlives the page, so its files arrive on the body.
+    let (memory, key, link) = (
+        Rc::clone(&shared.memory),
+        shared.key.clone(),
+        shared.link.clone(),
+    );
+    let body = doc.body();
+    doc.after_work_for(body, move |doc| {
+        let mut arrived = false;
+        let done = loop {
+            let (id, bytes) = match files.try_recv() {
+                Ok(file) => file,
+                Err(TryRecvError::Empty) => break false,
+                Err(TryRecvError::Disconnected) => break true,
+            };
+            let mut memory = memory.borrow_mut();
+            // It may have been taken out of the draft meanwhile.
+            if let Some(file) = memory
+                .channels
+                .get_mut(&key)
+                .and_then(|channel| channel.files.iter_mut().find(|file| file.id == id))
+            {
+                file.take(bytes);
+                arrived = true;
+            }
         };
-        add_file(doc, shared, name, bytes);
+        if arrived {
+            link.send(doc, Intent::Redraw);
+        }
+        done
+    });
+}
+
+/// A file for the draft, still to be read.
+fn new_file(shared: &Shared, name: String) -> Attached {
+    let mut memory = shared.memory.borrow_mut();
+    memory.next += 1;
+    Attached {
+        id: format!("file-{}", memory.next),
+        name,
+        size: 0,
+        upload: Upload::Reading,
     }
 }
 
-fn add_file(doc: &mut Document, shared: &Rc<Shared>, name: String, bytes: Result<Vec<u8>, Text>) {
-    let id = {
-        let mut memory = shared.memory.borrow_mut();
-        memory.next += 1;
-        format!("file-{}", memory.next)
-    };
-    let (size, upload, command) = match bytes {
-        Ok(bytes) if bytes.len() as u64 > MEDIA_MAX => (
-            bytes.len() as u64,
-            Upload::Failed {
-                bytes: Vec::new(),
-                reason: text::FILE_TOO_LARGE,
-            },
-            None,
-        ),
-        Ok(bytes) => {
-            let command = Command::UploadMedia {
-                name: name.clone(),
-                bytes: bytes.clone(),
-            };
-            let from = shared.uploads.get();
-            (
-                bytes.len() as u64,
-                Upload::Sending { bytes, from },
-                Some(command),
-            )
-        }
-        Err(reason) => (
-            0,
-            Upload::Failed {
-                bytes: Vec::new(),
-                reason,
-            },
-            None,
-        ),
-    };
-    with_channel(shared, |channel| {
-        channel.files.push(Attached {
-            id,
-            name,
-            size,
-            upload,
-        });
+/// Only a regular file: reading a pipe or a device may never end.
+fn read_file(path: &Path) -> Result<Vec<u8>, Text> {
+    match std::fs::metadata(path) {
+        Ok(file) if file.is_file() && file.len() > MEDIA_MAX => Err(text::FILE_TOO_LARGE),
+        Ok(file) if file.is_file() => std::fs::read(path).map_err(|_| text::FILE_UNREADABLE),
+        _ => Err(text::FILE_UNREADABLE),
+    }
+}
+
+/// Sends the files that were read on their way.
+fn start_uploads(doc: &mut Document, shared: &Shared) {
+    let from = shared.uploads.get();
+    let commands: Vec<Command> = with_channel(shared, |channel| {
+        channel
+            .files
+            .iter_mut()
+            .filter_map(|file| {
+                let Upload::Ready(bytes) = &mut file.upload else {
+                    return None;
+                };
+                let bytes = std::mem::take(bytes);
+                let command = Command::UploadMedia {
+                    name: file.name.clone(),
+                    bytes: bytes.clone(),
+                };
+                file.upload = Upload::Sending { bytes, from };
+                Some(command)
+            })
+            .collect()
     });
-    render_files(doc, shared);
-    if let Some(command) = command {
+    for command in commands {
         shared.link.send(doc, Intent::Ask(Box::new(command)));
     }
 }
@@ -1202,7 +1278,9 @@ fn render_files(doc: &mut Document, shared: &Rc<Shared>) {
             .iter()
             .map(|f| {
                 let (status, failed, again) = match &f.upload {
-                    Upload::Sending { .. } => (text::UPLOADING.get().to_owned(), false, false),
+                    Upload::Reading | Upload::Ready(_) | Upload::Sending { .. } => {
+                        (text::UPLOADING.get().to_owned(), false, false)
+                    }
                     Upload::Done(_) => (size(f.size), false, false),
                     Upload::Failed { bytes, reason } => {
                         (reason.get().to_owned(), true, !bytes.is_empty())
@@ -1241,24 +1319,15 @@ fn render_files(doc: &mut Document, shared: &Rc<Shared>) {
             });
             let (held, wanted) = (Rc::clone(shared), id.clone());
             doc.on(retry, EventKind::Click, move |doc, _| {
-                let from = held.uploads.get();
-                let command = with_channel(&held, |channel| {
-                    let file = channel.files.iter_mut().find(|f| f.id == wanted)?;
-                    let Upload::Failed { bytes, .. } = &mut file.upload else {
-                        return None;
-                    };
-                    let bytes = std::mem::take(bytes);
-                    let command = Command::UploadMedia {
-                        name: file.name.clone(),
-                        bytes: bytes.clone(),
-                    };
-                    file.upload = Upload::Sending { bytes, from };
-                    Some(command)
+                with_channel(&held, |channel| {
+                    if let Some(file) = channel.files.iter_mut().find(|f| f.id == wanted)
+                        && let Upload::Failed { bytes, .. } = &mut file.upload
+                    {
+                        file.upload = Upload::Ready(std::mem::take(bytes));
+                    }
                 });
-                if let Some(command) = command {
-                    render_files(doc, &held);
-                    held.link.send(doc, Intent::Ask(Box::new(command)));
-                }
+                start_uploads(doc, &held);
+                render_files(doc, &held);
             });
             (node, status)
         },
