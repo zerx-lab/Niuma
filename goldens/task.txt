@@ -59,3 +59,9 @@ shot long
 size 390 844
 wait 300
 shot long-phone
+size 1200 480
+wait 300
+hover "#view"
+wheel 0 300
+wait 300
+shot long-scrolled

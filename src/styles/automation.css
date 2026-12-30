@@ -119,8 +119,16 @@ pre.auto-value {
 	padding: 8px 12px;
 }
 
+/* stays while the list scrolls under it, so it covers the panel's room above
+   and the gap below */
 .auto-filter {
+	position: sticky;
+	top: 0;
+	z-index: 1;
 	display: flex;
+	margin: -16px 0 -12px;
+	padding: 16px 0 12px;
+	background: var(--bg-3);
 }
 
 .auto-item {
@@ -340,7 +348,12 @@ pre.auto-value {
 	overflow: auto;
 }
 
+/* stays while the report scrolls under it */
 .report-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--bg-3);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;

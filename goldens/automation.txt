@@ -99,6 +99,13 @@ shot automation-deliveries-none-failed
 click "#delivery-filter [data-m='all']"
 wait 2000
 shot automation-deliveries-replayed
+size 1200 400
+hover "#view"
+wheel 0 200
+wait 300
+shot automation-deliveries-scrolled
+size 1200 760
+wait 300
 click "#nav-reports"
 wait 300
 click "[id='report-reports/shop/payment.md']"
@@ -107,6 +114,12 @@ shot reports
 size 390 844
 wait 300
 shot reports-phone
+size 1200 300
+wait 300
+hover "#report-reader"
+wheel 0 150
+wait 300
+shot reports-scrolled
 size 1200 760
 wait 300
 click "#report-search"
