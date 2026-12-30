@@ -54,8 +54,8 @@ pub struct Config {
 pub struct Remote {
     commands: UnboundedSender<Command>,
     inbox: Arc<Inbox>,
-    /// Stops the calls and the stream when the app goes.
-    _runtime: Runtime,
+    /// Runs the calls and the stream; taken only by `drop`.
+    runtime: Option<Runtime>,
 }
 
 impl Remote {
@@ -85,7 +85,7 @@ impl Remote {
         Ok(Self {
             commands,
             inbox,
-            _runtime: runtime,
+            runtime: Some(runtime),
         })
     }
 }
@@ -97,6 +97,11 @@ impl Drop for Remote {
         // this one, while this one waits for the runtime to stop.
         let wake = std::mem::take(&mut self.inbox.lock().wake);
         drop(wake);
+        // Dropping the runtime would wait for a host name being looked up,
+        // which nothing can cancel, with the window frozen meanwhile.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
     }
 }
 
