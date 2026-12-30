@@ -30,6 +30,8 @@ use crate::{
 
 /// Other accounts and runtimes tried at once after a quota or login fault.
 pub(crate) const MAX_HOPS: usize = 4;
+/// How long a session may take to open. An adapter is installed on first use.
+const OPEN_LIMIT: Duration = Duration::from_secs(180);
 /// How long a cancelled turn may take to end.
 const CANCEL_WAIT: Duration = Duration::from_secs(15);
 const CLOSE_WAIT: Duration = Duration::from_secs(15);
@@ -637,22 +639,21 @@ async fn open(
         ("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()),
     ];
     env.extend(ctx.accounts.env(ctx, account)?);
-    let conversation = agents
-        .open(
-            ctx,
-            Opening {
-                account: account.clone(),
-                cwd: folder.0.clone(),
-                env,
-                path_prefix: None,
-                mcp_servers: Vec::new(),
-                permissions: answering(|_| Answer::Reject),
-                resume: None,
-                model,
-                unattended: false,
-            },
-        )
-        .await?;
+    let opening = Opening {
+        account: account.clone(),
+        cwd: folder.0.clone(),
+        env,
+        path_prefix: None,
+        mcp_servers: Vec::new(),
+        permissions: answering(|_| Answer::Reject),
+        resume: None,
+        model,
+        unattended: false,
+    };
+    // Nobody can cancel a question, and the judge asks only a few at once.
+    let conversation = timeout(OPEN_LIMIT, agents.open(ctx, opening))
+        .await
+        .map_err(|_| anyhow!("no session within {} s", OPEN_LIMIT.as_secs()))??;
     Ok(Ready {
         conversation,
         account: account.clone(),
@@ -720,5 +721,44 @@ async fn say(
             closed: matches!(error, niuma_acp::Error::Closed { .. }),
             message: error.to_string(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing;
+
+    /// A runtime that starts and then never answers.
+    struct Silent;
+
+    impl Agents for Silent {
+        fn runtimes(&self, _: &Ctx) -> Vec<String> {
+            vec!["claude".to_owned()]
+        }
+
+        fn open<'a>(
+            &'a self,
+            _: &'a Ctx,
+            _: Opening,
+        ) -> BoxFuture<'a, Result<Box<dyn Conversation>>> {
+            std::future::pending().boxed()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_question_to_a_silent_runtime_ends() {
+        let hub = testing::Hub::start().await;
+        let ctx = testing::ctx(&hub, "mac", true).await;
+        // From here the clock jumps ahead whenever everything waits.
+        tokio::time::pause();
+        let (choice, mut excluded) = (ModelChoice::default(), Vec::new());
+        let asked = start(&ctx, &Silent, &choice, &mut excluded);
+        let error = timeout(OPEN_LIMIT * 2, asked)
+            .await
+            .expect("it ends by itself")
+            .err()
+            .expect("no session");
+        assert_eq!(error.to_string(), "no session within 180 s");
     }
 }

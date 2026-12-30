@@ -208,7 +208,6 @@ async fn check_runtimes(report: &mut Report, ctx: &Arc<Ctx>) {
 
 /// Starts the runtime and lets it initialize.
 async fn probe(ctx: &Arc<Ctx>, id: &str) -> Result<AgentInfo> {
-    let launch = runtimes::launch(ctx, id).await?;
     let protocol = match ctx.settings().runtimes.get(id).map(|own| own.protocol) {
         None | Some(ProtocolChoice::Auto) => Protocol::Auto,
         Some(ProtocolChoice::V1) => Protocol::V1,
@@ -220,14 +219,19 @@ async fn probe(ctx: &Arc<Ctx>, id: &str) -> Result<AgentInfo> {
     };
     // Nothing is prompted, so nothing asks for permission.
     let (permissions, _) = mpsc::channel(1);
-    let start = Agent::start(StartOptions {
-        launch,
-        cwd: ctx.home.path("work"),
-        protocol,
-        path_prefix: None,
-        env,
-        permissions,
-    });
+    let start = async {
+        let launch = runtimes::launch(ctx, id).await?;
+        let agent = Agent::start(StartOptions {
+            launch,
+            cwd: ctx.home.path("work"),
+            protocol,
+            path_prefix: None,
+            env,
+            permissions,
+        })
+        .await?;
+        anyhow::Ok(agent)
+    };
     let agent = tokio::time::timeout(PROBE_LIMIT, start)
         .await
         .context("超时")??;
