@@ -1,8 +1,12 @@
-# Builds the app's installers:
+# Builds the app's installers and the daemon:
 #
 #   Niuma-<version>-macos-{arm64,x64}.dmg             signed, notarized and stapled
 #   Niuma-<version>-linux-{x64,arm64}.{deb,rpm,tar.gz}
 #   Niuma-<version>-android-arm64.apk                 signed with the release key
+#   niumad-{aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}.tar.gz
+#
+# `install.sh` and `niumad update` rely on the names of the daemon's archives
+# and of SHA256SUMS.
 #
 # A tag v<version> also puts them in a draft GitHub release; <version> is the one
 # in Cargo.toml. Run by hand (`gh workflow run release.yml`), they are only the

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds, signs and notarizes target/dist/Niuma-<version>-macos-<arch>.dmg.
+# Builds, signs and notarizes target/dist/Niuma-<version>-macos-<arch>.dmg, and
+# builds and signs the daemon's target/dist/niumad-<target>.tar.gz.
 #
 #     packaging/macos.sh [arm64|x64]      (default: this Mac's)
 #
@@ -34,7 +35,7 @@ retry() {
 }
 
 rustup target add "$triple"
-cargo build --release --locked --target "$triple"
+cargo build --release --locked --target "$triple" -p niuma -p niumad
 
 # An Intel build runs under Rosetta here, only to write the bundle.
 "target/$triple/release/niuma" bundle --out "$work/bundle" --version "$version"
@@ -46,6 +47,11 @@ codesign --verify --strict --verbose=2 "$app"
 
 ln -s /Applications "$work/image/Applications"
 mkdir -p target/dist
+
+# install.sh and `niumad update` download it by this name. They set no
+# quarantine flag, so it needs no notarization.
+retry codesign --force --options runtime --timestamp --sign "$identity" "target/$triple/release/niumad"
+tar -C "target/$triple/release" -czf "target/dist/niumad-$triple.tar.gz" niumad
 dmg="target/dist/Niuma-$version-macos-$arch.dmg"
 # hdiutil's own estimate of the size can fall short.
 size=$(($(du -sm "$work/image" | cut -f1) + 64))
