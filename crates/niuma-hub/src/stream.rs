@@ -5,7 +5,7 @@ use std::{
     future,
     hash::{BuildHasher, RandomState},
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -13,6 +13,7 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use niuma_core::model::{ClientFrame, HostFrame, LiveFrame, OwnerFrame};
+use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{
     net::TcpStream,
@@ -21,7 +22,7 @@ use tokio::{
     time::{self, Instant, MissedTickBehavior},
 };
 use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream, client_async_tls,
+    Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
     tungstenite::{
         self, Message,
         client::IntoClientRequest,
@@ -39,6 +40,18 @@ const FIRST_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(30);
 /// Frames waiting in either direction.
 const QUEUE: usize = 256;
+
+/// Names its crypto provider: rustls panics when it has to pick one and the
+/// program's other dependencies have enabled a second.
+static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("the provider has suites for the default versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Arc::new(config)
+});
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -224,7 +237,8 @@ async fn connect(hub: &Hub, path: &str) -> Result<Socket, ConnectError> {
         let socket = proxy::dial(hub.proxy(), &host, port)
             .await
             .map_err(tungstenite::Error::Io)?;
-        client_async_tls(request, socket).await
+        let tls = Connector::Rustls(Arc::clone(&TLS));
+        client_async_tls_with_config(request, socket, None, Some(tls)).await
     };
     match time::timeout(CONNECT, handshake).await {
         Ok(Ok((socket, _))) => Ok(socket),
