@@ -674,7 +674,8 @@ pub(crate) fn secret_in(text: &str, secrets: &BTreeMap<String, String>) -> Optio
         .map(|(what, _)| (*what).to_owned())
 }
 
-fn redacted(text: &str, secrets: &BTreeMap<String, String>) -> String {
+/// `text` with every secret [`secret_in`] would find taken out.
+pub(crate) fn redacted(text: &str, secrets: &BTreeMap<String, String>) -> String {
     let mut text = text.to_owned();
     for (name, value) in guarded(secrets) {
         text = text.replace(value.as_str(), &format!("[{name}]"));

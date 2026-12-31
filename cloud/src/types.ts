@@ -36,7 +36,7 @@ export interface HubEvent {
   answered?: Answered;
 }
 
-export const ANSWERED_BY = ["owner", "judge", "system"] as const;
+export const ANSWERED_BY = ["owner", "judge", "guest", "system"] as const;
 
 export interface Answered {
   by: (typeof ANSWERED_BY)[number];
@@ -88,7 +88,11 @@ export type HostFrame =
 
 // workspace.rs; a machine's answer, `Seen`, passes through unread
 
-export type Look = { type: "workspace" } | { type: "folder"; path: string } | { type: "file"; path: string };
+export type Look =
+  | { type: "workspace" }
+  | { type: "folder"; path: string }
+  | { type: "file"; path: string }
+  | { type: "transcript"; after: string | null; limit: number; detail: boolean };
 
 // op.rs
 
@@ -142,7 +146,20 @@ export type InboxItem = { seq: number } & InboxKind;
 export type InboxKind =
   | { type: "message"; data: HubEvent }
   | { type: "op"; data: Op }
-  | { type: "delivery"; data: Delivery };
+  | { type: "delivery"; data: Delivery }
+  | { type: "guest"; data: GuestRequest };
+
+// guest.rs
+
+/** What a guest wants done; the primary answers with an event whose `client_id` is `guest:<id>:done` or `:failed`. */
+export type GuestRequest = { id: string; guest: string; start: boolean } & GuestAct;
+
+export type GuestAct =
+  | ({ act: "create_task" } & NewTask)
+  | { act: "message_task"; task: string; text: string }
+  | { act: "cancel_task"; task: string }
+  | { act: "answer_decision"; card: string; answer: string }
+  | { act: "ask"; text: string; task: string | null };
 
 // project.rs
 

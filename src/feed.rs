@@ -25,7 +25,9 @@ use brayer::{
     },
 };
 use jiff::{Timestamp, civil};
-use niuma_core::{DecisionKind, DecisionView, EventKind as Kind, HubEvent, NewMessage};
+use niuma_core::{
+    DecisionKind, DecisionView, EventKind as Kind, GUEST_PREFIX, HubEvent, NewMessage,
+};
 
 use crate::{
     agent::{Agent, AgentLine},
@@ -148,7 +150,10 @@ pub(crate) fn sender<'a>(store: &'a Store, from: &'a str) -> &'a str {
             .members
             .iter()
             .find(|m| m.id == id)
-            .map_or(id, |m| m.name.as_str()),
+            .map_or_else(
+                || id.strip_prefix(GUEST_PREFIX).unwrap_or(id),
+                |m| m.name.as_str(),
+            ),
     }
 }
 

@@ -445,6 +445,8 @@ impl Demo {
                 unpushed: 0,
                 kept_until: (there && state.closed()).then(|| now + SignedDuration::from_hours(22)),
             }),
+            // Only guests ask for it, over the Worker.
+            Look::Transcript { .. } => Seen::Missing,
             _ if !there => Seen::Missing,
             Look::Folder { path } => folder(path),
             Look::File { path } => match WORKSPACE.iter().find(|(held, _)| held == path) {

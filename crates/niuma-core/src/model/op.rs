@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Delivery, HubEvent, Priority};
+use super::{Delivery, GuestRequest, HubEvent, Priority};
 
 /// What the owner does to the team's work with `POST /api/act`. The Worker
 /// queues it and the primary applies it, so it also works while the primary
@@ -125,4 +125,5 @@ pub enum InboxKind {
     Message(HubEvent),
     Op(Op),
     Delivery(Delivery),
+    Guest(GuestRequest),
 }

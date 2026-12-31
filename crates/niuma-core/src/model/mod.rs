@@ -2,6 +2,7 @@
 //! `cloud/src/types.ts` mirrors them; change both together.
 
 mod event;
+mod guest;
 mod op;
 mod project;
 mod settings;
@@ -11,6 +12,7 @@ mod webhook;
 mod workspace;
 
 pub use event::*;
+pub use guest::*;
 pub use op::*;
 pub use project::*;
 pub use settings::*;

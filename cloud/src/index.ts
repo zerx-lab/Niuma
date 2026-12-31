@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (!pathname.startsWith("/api/") && !pathname.startsWith("/media/") && !pathname.startsWith("/hook/"))
+    if (!/^\/(api|media|hook)\//.test(pathname) && pathname !== "/mcp")
       return Response.json({ error: "not_found", message: "not found" }, { status: 404 });
     if (!env.HUB_TOKEN)
       return Response.json({ error: "not_set_up", message: "the HUB_TOKEN secret is not set" }, { status: 500 });

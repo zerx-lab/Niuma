@@ -245,6 +245,7 @@ pub fn answer(
     let by_word = match by {
         AnsweredBy::Owner => "owner",
         AnsweredBy::Judge => "judge",
+        AnsweredBy::Guest => "guest",
         AnsweredBy::System => "system",
     };
     let heading = if correction {
@@ -278,6 +279,12 @@ pub fn answer(
             }
             if correction {
                 text.push_str("\n\nThis overrides the earlier answer.");
+            }
+            if by == AnsweredBy::Guest {
+                text.push_str(
+                    "\n\nA guest answered, not the owner: what needs the owner's approval \
+                     still does.",
+                );
             }
             text.push_str("\n\nContinue the task accordingly.");
             resume(store, &meta, &heading, &text, unlock, correction, now)?;
@@ -609,7 +616,10 @@ pub fn precedents(store: &Store, limit: usize) -> String {
     // Picks of a menu or a batch mean nothing without their lists.
     cards.retain(|card| {
         card.meta.kind == DecisionKind::Decision
-            && card.meta.answered_by != Some(AnsweredBy::System)
+            && matches!(
+                card.meta.answered_by,
+                Some(AnsweredBy::Owner | AnsweredBy::Judge)
+            )
     });
     cards.sort_by_key(|card| card.meta.answered);
     let mut text = String::new();

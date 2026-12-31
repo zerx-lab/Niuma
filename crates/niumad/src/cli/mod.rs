@@ -4,6 +4,7 @@ mod cloud;
 mod commands;
 mod daemon;
 mod doctor;
+mod guest;
 mod init;
 mod service;
 mod webhook;
@@ -67,6 +68,11 @@ enum Command {
     Webhook {
         #[command(subcommand)]
         command: WebhookCommand,
+    },
+    /// 管理能通过 MCP 查看和沟通任务的外部 agent
+    Guest {
+        #[command(subcommand)]
+        command: GuestCommand,
     },
     /// 查看和新建项目
     Project {
@@ -190,6 +196,29 @@ enum WebhookCommand {
         #[arg(long)]
         new_secret: bool,
     },
+}
+
+#[derive(Subcommand, Debug, PartialEq)]
+enum GuestCommand {
+    /// 添加一个外部 agent，显示它的 token
+    Add {
+        /// 小写字母、数字和短横线
+        name: String,
+        /// 除查看任务外还允许：steps（完整执行过程）、talk（留言、提问、提任务）、
+        /// answer（回答决策卡，不能代你批准）、start（新任务不用你批准，可重开已结束的任务）
+        #[arg(long, value_delimiter = ',', value_parser = ["read", "steps", "talk", "answer", "start"])]
+        allow: Vec<String>,
+        /// 只能看这个项目（slug），可以重复；不写是全部
+        #[arg(long = "project")]
+        projects: Vec<String>,
+        /// 多少天后过期；不写是不过期
+        #[arg(long)]
+        days: Option<u32>,
+    },
+    /// 列出外部 agent
+    List,
+    /// 删除一个外部 agent，它的 token 立即失效
+    Remove { name: String },
 }
 
 #[derive(Subcommand, Debug, PartialEq)]
@@ -367,6 +396,7 @@ async fn execute(command: Command) -> Result<ExitCode> {
         Command::Update => update().await?,
         Command::Service { command } => return service::command(&Home::open()?, command),
         Command::Webhook { command } => return webhook::command(command).await,
+        Command::Guest { command } => guest::command(command).await?,
         Command::Project { command } => commands::project(command).await?,
         Command::Task { command } => commands::task(command).await?,
         Command::Rest { action, json } => commands::rest(action, json).await?,

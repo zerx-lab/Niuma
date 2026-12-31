@@ -26,7 +26,7 @@ use crate::{
     ctx::Ctx,
     decisions, events, flows,
     github::route,
-    queue, routines,
+    guests, queue, routines,
     tasks::{self, Amended, Draft},
 };
 
@@ -81,6 +81,7 @@ async fn apply_items(ctx: &Arc<Ctx>, applied: &mut Applied, items: Vec<InboxItem
                 }
             }
             InboxKind::Delivery(delivery) => take_delivery(ctx, applied, &delivery).await?,
+            InboxKind::Guest(request) => guests::take(ctx, request).await?,
         }
         applied.last = item.seq;
         applied.failures = 0;
@@ -462,7 +463,7 @@ fn save_held(path: &Path, messages: &[HubEvent]) -> Result<()> {
 }
 
 /// Keeps a message until the brain has answered it.
-fn keep(ctx: &Ctx, message: &HubEvent) -> Result<()> {
+pub(crate) fn keep(ctx: &Ctx, message: &HubEvent) -> Result<()> {
     let path = ctx.home.path(HELD);
     let _guard = answering();
     let mut messages = held(&path);

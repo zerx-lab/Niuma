@@ -88,6 +88,22 @@ pub fn create(store: &Store, draft: Draft, tag: Option<char>, now: Timestamp) ->
     insert(store, &settings, &projects, draft, tag, now, false)
 }
 
+/// Makes a task that needs no approval; `by` says whose word that is.
+pub fn create_approved(
+    store: &Store,
+    draft: Draft,
+    by: &str,
+    tag: Option<char>,
+    now: Timestamp,
+) -> Result<Task> {
+    let settings = store.settings()?;
+    let projects = store.projects()?.0;
+    let mut task = insert(store, &settings, &projects, draft, tag, now, true)?;
+    task.meta.extra.insert(APPROVAL.to_owned(), by.into());
+    store.put_task(&task)?;
+    Ok(task)
+}
+
 fn insert(
     store: &Store,
     settings: &Settings,

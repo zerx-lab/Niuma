@@ -13,21 +13,28 @@ use anyhow::Result;
 use niuma_core::{
     Task,
     model::{
-        ChangedFile, FileChange, FileView, FolderEntry, FolderView, Look, Seen, WorkspaceKind,
-        WorkspaceView,
+        ChangedFile, FileChange, FileView, FolderEntry, FolderView, LiveBlock, LiveEntry, Look,
+        Seen, ToolStatus, TranscriptView, WorkspaceKind, WorkspaceView,
     },
 };
 
 use crate::{
+    brain::head,
     ctx::Ctx,
+    github::tools::redacted,
     resources::{git, kept_until},
-    run::workspace::expand_home,
+    run::{live, workspace::expand_home},
 };
 
 const CHANGED: usize = 300;
 const ENTRIES: usize = 500;
 /// The most of a file that is sent.
 const FILE_LIMIT: u64 = 256 * 1024;
+/// The most text a page of a transcript holds, unless one entry has more.
+const PAGE_BYTES: usize = 128 * 1024;
+/// The most characters of a message or a step's title without detail.
+const BRIEF_TEXT: usize = 4000;
+const BRIEF_TITLE: usize = 300;
 
 /// Answers the look `id` of an owner.
 pub async fn answer(ctx: Arc<Ctx>, id: String, task: String, look: Look) {
@@ -50,6 +57,24 @@ fn see(ctx: &Ctx, id: &str, look: &Look) -> Result<Seen> {
     let Some(task) = ctx.store().task(id)? else {
         return Ok(Seen::Missing);
     };
+    if let Look::Transcript {
+        after,
+        limit,
+        detail,
+    } = look
+    {
+        let live = ctx.runs.transcript(id);
+        let running = live.is_some();
+        let path = ctx.home.path("sessions").join(format!("{id}.jsonl"));
+        let entries = live.unwrap_or_else(|| live::read(&path));
+        let limit = usize::try_from(*limit)?.max(1);
+        let mut view = page(entries, after.as_deref(), limit, *detail, running);
+        let secrets = ctx.secrets();
+        for text in view.entries.iter_mut().flat_map(texts) {
+            *text = redacted(text, &secrets);
+        }
+        return Ok(Seen::Transcript(view));
+    }
     let (kind, root) = find(ctx, &task)?;
     Ok(match look {
         Look::Workspace => Seen::Workspace(workspace(ctx, &task, kind, &root)),
@@ -62,7 +87,101 @@ fn see(ctx: &Ctx, id: &str, look: &Look) -> Result<Seen> {
             Some(path) if path.is_file() => Seen::File(file(&path)?),
             _ => Seen::Missing,
         },
+        Look::Transcript { .. } => unreachable!("answered above"),
     })
+}
+
+/// Up to `limit` entries behind `after`, or the latest. An `after` that is
+/// gone was cut off with the oldest entries, so what is left follows it.
+fn page(
+    mut entries: Vec<LiveEntry>,
+    after: Option<&str>,
+    limit: usize,
+    detail: bool,
+    running: bool,
+) -> TranscriptView {
+    if let Some(at) = after.and_then(|after| entries.iter().position(|entry| entry.id == after)) {
+        entries.drain(..=at);
+    }
+    if !detail {
+        entries.retain_mut(|entry| brief(&mut entry.block));
+    }
+    if after.is_none() {
+        entries.drain(..entries.len().saturating_sub(limit));
+    }
+    let (mut fits, mut bytes) = (0, 0);
+    for entry in entries.iter_mut().take(limit) {
+        bytes += texts(entry).iter().map(|text| text.len()).sum::<usize>();
+        if fits > 0 && bytes > PAGE_BYTES {
+            break;
+        }
+        fits += 1;
+    }
+    let more = fits < entries.len();
+    entries.truncate(fits);
+    // While the run goes on, a tool that still works and the last entry change.
+    let settled = if running && !more {
+        entries
+            .iter()
+            .position(|entry| {
+                matches!(
+                    entry.block,
+                    LiveBlock::Tool {
+                        status: ToolStatus::Pending | ToolStatus::Running,
+                        ..
+                    }
+                )
+            })
+            .unwrap_or(entries.len().saturating_sub(1))
+    } else {
+        entries.len()
+    };
+    let next = settled
+        .checked_sub(1)
+        .map(|last| entries[last].id.clone())
+        .or_else(|| after.map(str::to_owned));
+    TranscriptView {
+        entries,
+        next,
+        more,
+        running,
+    }
+}
+
+/// Shortens a block to what happened; false when nothing of it is shown.
+fn brief(block: &mut LiveBlock) -> bool {
+    let (text, limit) = match block {
+        LiveBlock::Prompt { .. } | LiveBlock::Thought { .. } => return false,
+        LiveBlock::Plan { .. } => return true,
+        LiveBlock::Message { text } | LiveBlock::Notice { text } => (text, BRIEF_TEXT),
+        LiveBlock::Tool { title, output, .. } => {
+            output.clear();
+            (title, BRIEF_TITLE)
+        }
+    };
+    let kept = head(text, limit).len();
+    if kept < text.len() {
+        text.truncate(kept);
+        text.push('…');
+    }
+    true
+}
+
+/// Everything in an entry that a runtime or a person wrote.
+fn texts(entry: &mut LiveEntry) -> Vec<&mut String> {
+    match &mut entry.block {
+        LiveBlock::Prompt { text }
+        | LiveBlock::Message { text }
+        | LiveBlock::Thought { text }
+        | LiveBlock::Notice { text } => vec![text],
+        LiveBlock::Tool {
+            title,
+            output,
+            locations,
+            ..
+        } => [title, output].into_iter().chain(locations).collect(),
+        LiveBlock::Plan { items } => items.iter_mut().map(|item| &mut item.text).collect(),
+    }
 }
 
 /// The workspace `run::workspace::prepare` made for the task, or where it
@@ -368,6 +487,100 @@ mod tests {
         run_git(&repo, &["push", "-q", "origin", "work"]);
         let until = finished + SignedDuration::from_hours(24);
         assert_eq!(stands(&ctx).kept_until, Some(until));
+    }
+
+    fn tool(id: &str, status: ToolStatus) -> LiveEntry {
+        LiveEntry {
+            id: id.to_owned(),
+            ts: Timestamp::UNIX_EPOCH,
+            block: LiveBlock::Tool {
+                title: format!("$ {id}"),
+                kind: "execute".to_owned(),
+                status,
+                output: "out".to_owned(),
+                locations: Vec::new(),
+            },
+        }
+    }
+
+    fn ids(view: &TranscriptView) -> Vec<&str> {
+        view.entries.iter().map(|entry| entry.id.as_str()).collect()
+    }
+
+    #[test]
+    fn pages_of_a_transcript_lose_nothing_that_still_changes() {
+        use ToolStatus::{Done, Running};
+        let entries = vec![
+            tool("a", Done),
+            tool("b", Done),
+            tool("c", Running),
+            tool("d", Done),
+        ];
+        let take = |after, limit, running| page(entries.clone(), after, limit, true, running);
+
+        let latest = take(None, 2, false);
+        assert_eq!((ids(&latest), latest.more), (vec!["c", "d"], false));
+        let first = take(Some("a"), 1, false);
+        assert_eq!((ids(&first), first.more), (vec!["b"], true));
+        assert_eq!(first.next.as_deref(), Some("b"));
+        // `c` still runs, so it and what follows come again.
+        let live = take(Some("a"), 10, true);
+        assert_eq!(ids(&live), ["b", "c", "d"]);
+        assert_eq!(live.next.as_deref(), Some("b"));
+        let again = take(Some("b"), 10, true);
+        assert_eq!(again.next.as_deref(), Some("b"));
+        // The end of a run settles everything.
+        assert_eq!(take(Some("b"), 10, false).next.as_deref(), Some("d"));
+        let end = take(Some("d"), 10, false);
+        assert_eq!((ids(&end), end.next.as_deref()), (vec![], Some("d")));
+        // Cut off with the oldest entries.
+        assert_eq!(ids(&take(Some("gone"), 2, false)), ["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn a_transcript_shows_no_secret_and_only_the_asked_detail() {
+        let hub = testing::Hub::start().await;
+        hub.put_secret("DEPLOY_KEY", "hunter2hunter2");
+        let ctx = testing::ctx(&hub, "mac", true).await;
+        ctx.pull().await.unwrap();
+        put(&ctx, TaskState::Done, None);
+        let mut lines = String::new();
+        for (id, kind) in [("p", "prompt"), ("t", "thought"), ("m", "message")] {
+            let entry = json!({ "id": id, "ts": "2026-12-30T00:00:00Z", "type": kind,
+                "text": "key hunter2hunter2 end" });
+            lines.push_str(&format!("{entry}\n"));
+        }
+        let mut step = tool("c", ToolStatus::Done);
+        if let LiveBlock::Tool { title, .. } = &mut step.block {
+            "deploy hunter2hunter2".clone_into(title);
+        }
+        lines.push_str(&serde_json::to_string(&step).unwrap());
+        fs::create_dir_all(ctx.home.path("sessions")).unwrap();
+        fs::write(ctx.home.path("sessions/T-0001.jsonl"), lines).unwrap();
+        let look = |detail| {
+            let look = Look::Transcript {
+                after: None,
+                limit: 10,
+                detail,
+            };
+            match see(&ctx, "T-0001", &look).unwrap() {
+                Seen::Transcript(view) => view,
+                other => panic!("{other:?}"),
+            }
+        };
+
+        let short = look(false);
+        assert_eq!(ids(&short), ["m", "c"]);
+        let text = serde_json::to_string(&short).unwrap();
+        assert!(
+            !text.contains("hunter2") && !text.contains("\"out\""),
+            "{text}"
+        );
+        let full = look(true);
+        assert_eq!(ids(&full), ["p", "t", "m", "c"]);
+        let text = serde_json::to_string(&full).unwrap();
+        assert!(text.contains("\"out\"") && text.contains("[DEPLOY_KEY]"));
+        assert!(!text.contains("hunter2"), "{text}");
     }
 
     #[cfg(unix)]

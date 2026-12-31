@@ -109,6 +109,8 @@ pub enum Source {
     Idle,
     /// A webhook delivery, by the kind of its source (`github`, a hook's id).
     Webhook(String),
+    /// A guest, by its name.
+    Guest(String),
     System,
 }
 
@@ -120,6 +122,7 @@ impl fmt::Display for Source {
             Self::Followup(task) => write!(f, "followup:{task}"),
             Self::Idle => f.write_str("idle"),
             Self::Webhook(kind) => write!(f, "webhook:{kind}"),
+            Self::Guest(name) => write!(f, "guest:{name}"),
             Self::System => f.write_str("system"),
         }
     }
@@ -136,6 +139,7 @@ impl FromStr for Source {
             Some(("routine", name)) => Self::Routine(name.to_owned()),
             Some(("followup", task)) => Self::Followup(task.to_owned()),
             Some(("webhook", kind)) => Self::Webhook(kind.to_owned()),
+            Some(("guest", name)) => Self::Guest(name.to_owned()),
             _ => return Err(format!("unknown source `{text}`")),
         })
     }
@@ -410,6 +414,9 @@ pub enum DecisionKind {
 pub enum AnsweredBy {
     Owner,
     Judge,
+    /// A guest, named in the card's `guest` field. It opens no gate and is no
+    /// precedent.
+    Guest,
     /// Ignored, superseded or withdrawn; `answer` says which.
     System,
 }

@@ -1,6 +1,8 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::LiveEntry;
+
 /// What an owner wants to see of a task's workspace. Paths are relative to the
 /// workspace and separated by `/`; its top is the empty one.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -13,6 +15,17 @@ pub enum Look {
     },
     File {
         path: String,
+    },
+    /// What the task's runs did, for a guest. Not of the workspace: it stays
+    /// when that is gone.
+    Transcript {
+        /// The `next` of the view before; none is the latest entries.
+        #[serde(default)]
+        after: Option<String>,
+        limit: u32,
+        /// With prompts, thoughts and tool output.
+        #[serde(default)]
+        detail: bool,
     },
 }
 
@@ -32,6 +45,7 @@ pub enum Seen {
     Workspace(WorkspaceView),
     Folder(FolderView),
     File(FileView),
+    Transcript(TranscriptView),
     /// There is no such file or folder in the workspace.
     Missing,
     /// It could not be read; the words say why.
@@ -89,6 +103,21 @@ pub enum FileChange {
     Added,
     Modified,
     Deleted,
+}
+
+/// A page of a task's transcript, oldest first, without the team's secrets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranscriptView {
+    pub entries: Vec<LiveEntry>,
+    /// The `after` of the next page. Entries behind it may still change; they
+    /// come again with the same id.
+    #[serde(default)]
+    pub next: Option<String>,
+    /// Whether the next page has entries already.
+    #[serde(default)]
+    pub more: bool,
+    #[serde(default)]
+    pub running: bool,
 }
 
 /// What is in a folder: folders first, then by name. `.git` is left out.

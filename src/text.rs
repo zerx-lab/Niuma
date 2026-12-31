@@ -898,6 +898,7 @@ pub const FREE_ANSWER: Text = Text::new("其他回答", "Other answer");
 pub const FREE_ANSWER_HINT: Text = Text::new("其他回答，回车发送", "Other answer, Enter to send");
 pub const BY_OWNER: Text = Text::new("你的回答", "Your answer");
 pub const BY_JUDGE: Text = Text::new("裁判按先例替你决定", "The judge decided from precedent");
+pub const BY_GUEST: Text = Text::new("外部 agent 回答", "A guest answered");
 pub const SKIPPED: Text = Text::new("已忽略", "Dismissed");
 pub const WITHDRAWN: Text = Text::new("已撤回", "Withdrawn");
 pub const HANDLED: Text = Text::new("已处理", "Handled");
@@ -1190,6 +1191,10 @@ pub fn task_from_routine(name: &str) -> String {
 
 pub fn task_from_followup(id: &str) -> String {
     say!("{id} 的后续", "Follow-up to {id}")
+}
+
+pub fn task_from_guest(name: &str) -> String {
+    say!("外部 agent {name}", "Guest {name}")
 }
 
 pub fn task_from_webhook(name: &str) -> String {

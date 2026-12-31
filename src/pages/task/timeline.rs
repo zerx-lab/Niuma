@@ -9,7 +9,7 @@ use brayer::{
     ui::{Document, EventKind, NodeId, Tag},
 };
 use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::TimeZone};
-use niuma_core::{HubEvent, LiveBlock, LiveEntry, PlanItem, PlanState, ToolStatus};
+use niuma_core::{GUEST_PREFIX, HubEvent, LiveBlock, LiveEntry, PlanItem, PlanState, ToolStatus};
 
 use super::{button, stamp};
 use crate::{
@@ -527,7 +527,7 @@ fn build_message(doc: &mut Document, store: &Store, event: &HubEvent) -> NodeId 
             doc.add_class(node, "system");
             text::TASK_FROM_SYSTEM.get()
         }
-        id => member_name(store, id),
+        id => member_name(store, id.strip_prefix(GUEST_PREFIX).unwrap_or(id)),
     };
     let head = element(doc, node, Tag::Div, "task-message-head");
     text_element(doc, head, Tag::Span, "task-message-from", from);

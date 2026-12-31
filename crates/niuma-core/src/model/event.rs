@@ -44,7 +44,7 @@ pub struct HubEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
     pub ts: Timestamp,
-    /// The member's id, or `owner` or `hub`.
+    /// The member's id, `owner`, `hub` or `guest:<name>`.
     pub from: String,
     pub kind: EventKind,
     pub text: String,
@@ -84,7 +84,7 @@ pub struct Answered {
 
 /// One block of a running session, as the task page draws it. A later entry
 /// with the same `id` replaces the earlier one.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveEntry {
     pub id: String,
     pub ts: Timestamp,
@@ -92,7 +92,7 @@ pub struct LiveEntry {
     pub block: LiveBlock,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LiveBlock {
     /// What the daemon or the owner told the agent.
@@ -134,7 +134,7 @@ pub enum ToolStatus {
     Cancelled,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanItem {
     pub text: String,
     pub state: PlanState,

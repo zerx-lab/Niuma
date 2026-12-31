@@ -19,8 +19,8 @@ use anyhow::{Context as _, Result};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use niuma_acp::{McpServer, StopReason, Update, catalog};
 use niuma_core::{
-    Activity, LiveBlock, LiveFrame, McpTransport, Project, RunResult, RunSettings, RunStatus,
-    SessionRef, Task, TaskState, Trust, rest,
+    Activity, LiveBlock, LiveEntry, LiveFrame, McpTransport, Project, RunResult, RunSettings,
+    RunStatus, SessionRef, Task, TaskState, Trust, rest,
     store::{self, Store},
 };
 use tokio::{
@@ -125,6 +125,12 @@ impl Runs {
             .iter()
             .filter_map(|(id, handle)| Some((id.clone(), lock(&handle.activity).clone()?)))
             .collect()
+    }
+
+    /// The whole transcript of a task that runs here.
+    pub fn transcript(&self, task: &str) -> Option<Vec<LiveEntry>> {
+        let handle = self.state().runs.get(task)?.clone();
+        Some(handle.live.all())
     }
 
     /// The owner's words for the next prompt; false when the task does not run

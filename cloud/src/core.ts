@@ -31,8 +31,10 @@ import {
   type Applied,
   type Change,
 } from "./files";
+import { addGuest, initGuests, listGuests, pruneGuests, removeGuest, settleRequest } from "./guests";
 import { Hooks } from "./hooks";
 import { bad, errorResponse, HttpError, json, notFound, readJson, sameString } from "./http";
+import { Mcp } from "./mcp";
 import { hasMedia, initMedia, pruneMedia, serveMedia, storeMedia } from "./media";
 import { loadProjects, parseProject, projectPath } from "./projects";
 import { initSecrets, putSecret, secretNames, secretValues } from "./secrets";
@@ -164,6 +166,7 @@ export class Core {
   private readonly kv: Store;
   private readonly auth: Auth;
   private readonly hooks: Hooks;
+  private readonly mcp: Mcp;
   private projectCache: Project[] | null = null;
   private nudgedAt = 0;
   private pendingNudge: { from: string | null } | null = null;
@@ -183,6 +186,7 @@ export class Core {
     initTasks(sql);
     initSecrets(sql);
     initMedia(sql);
+    initGuests(sql);
     sql.exec("CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)");
     this.auth = {
       sql,
@@ -205,6 +209,18 @@ export class Core {
         delete: (key) => this.kv.delete(`hooks:${key}`),
       },
       now: () => runtime.now(),
+    });
+    this.mcp = new Mcp({
+      sql,
+      now: () => runtime.now(),
+      later: (ms, work) => runtime.later(ms, work),
+      level: () => this.meter.level(),
+      status: () => this.status(),
+      live: () => this.live(),
+      ask: (host, frame) => this.ask(host, frame),
+      takesGuests: () => this.kv.get("takes_guests") === "1",
+      primaryOnline: () => this.primaryOnline(),
+      send: (request) => this.toInbox({ type: "guest", data: request }),
     });
   }
 
@@ -290,6 +306,7 @@ export class Core {
     pruneHistory(this.sql, now);
     pruneSessions(this.sql, now);
     pruneMedia(this.sql, now);
+    pruneGuests(this.sql, now);
     this.hooks.prune(now);
     this.meter.settle(1);
   }
@@ -305,6 +322,7 @@ export class Core {
     const path = url.pathname;
     this.kv.set("origin", url.origin);
     if (path.startsWith("/hook/")) return this.hooks.receive(request, path);
+    if (path === "/mcp") return this.mcp.handle(request);
     const endpoint = `${request.method} ${path}`;
     if (endpoint === "POST /api/auth/start") return json(await startLogin(this.auth, await readJson(request)));
     if (endpoint === "POST /api/auth/verify") return json(await verifyLogin(this.auth, await readJson(request)));
@@ -464,6 +482,18 @@ export class Core {
     "POST /api/media": ["both", ({ request, url }) => storeMedia(this.sql, request, url, this.runtime.now())],
     "GET /media/*": ["both", ({ request, id }) => serveMedia(this.sql, request, id)],
     "HEAD /media/*": ["both", ({ request, id }) => serveMedia(this.sql, request, id)],
+    "GET /api/guests": ["client", () => json({ guests: listGuests(this.sql) })],
+    "POST /api/guests": [
+      "client",
+      async ({ request }) => json(await addGuest(this.sql, await readJson(request), this.runtime.now())),
+    ],
+    "DELETE /api/guests/*": [
+      "client",
+      ({ id }) => {
+        removeGuest(this.sql, id);
+        return json({});
+      },
+    ],
     "GET /api/secrets": ["client", () => json({ names: secretNames(this.sql) })],
     "PUT /api/secrets": [
       "client",
@@ -688,19 +718,28 @@ export class Core {
 
   private inbox(request: Request, url: URL): Response {
     this.seePrimary(request.headers.get(HOST_HEADER));
+    // A `niumad` that does not know guests cannot read their requests, and one it cannot read holds up all behind it.
+    const guests = url.searchParams.get("guests") === "1";
+    this.kv.set("takes_guests", guests ? "1" : "0");
     const after = Number(url.searchParams.get("after")) || 0;
     if (after > 0) this.sql.exec("DELETE FROM inbox WHERE seq <= ?", after);
     const items = this.sql
       .exec("SELECT seq, json FROM inbox ORDER BY seq LIMIT ?", INBOX_PAGE)
       .toArray()
-      .map((row) => ({ seq: Number(row.seq), ...(JSON.parse(row.json as string) as InboxKind) }));
+      .map((row) => ({ seq: Number(row.seq), ...(JSON.parse(row.json as string) as InboxKind) }))
+      .filter((item) => guests || item.type !== "guest");
     return json({ items });
   }
 
   private async hostEvents(request: Request): Promise<Response> {
     const { events } = object(await readJson(request), "the body");
     if (!Array.isArray(events) || events.length > EVENT_BATCH) throw bad(`events[] of at most ${EVENT_BATCH} is needed`);
-    for (const event of events.map(hubEvent)) if (!hasEvent(this.sql, event.id)) this.post(event);
+    for (const event of events.map(hubEvent)) {
+      if (hasEvent(this.sql, event.id)) continue;
+      this.post(event);
+      const settled = settleRequest(this.sql, event);
+      if (settled) this.mcp.settled(settled);
+    }
     return json({});
   }
 

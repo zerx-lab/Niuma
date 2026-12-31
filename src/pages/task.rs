@@ -690,6 +690,7 @@ impl Facts {
                 text::task_from_followup(id),
                 Some(Go::Page(Page::Task(id.clone()))),
             ),
+            Source::Guest(name) => (text::task_from_guest(name), None),
             // GitHub's delivery led to an issue or pull request; another
             // hook is set up on the automation page.
             Source::Webhook(kind) if kind == "github" => (

@@ -42,6 +42,7 @@ export function optional(value: unknown, what: string): string | null {
 export function look(value: unknown): Look {
   const { type, path } = object(value, "look");
   if (type === "workspace") return { type };
+  // A transcript is read over `/mcp`; the app watches the task instead.
   if (type === "folder" || type === "file") return { type, path: string(path, "path") };
   throw bad("a look is at a workspace, a folder or a file");
 }

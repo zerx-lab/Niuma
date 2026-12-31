@@ -444,6 +444,12 @@ fn paint(doc: &mut Document, inner: &Inner) {
                 reason.clone(),
                 Some(text::OVERRULE.get()),
             ),
+            AnsweredBy::Guest => (
+                describe(model.kind, &model.options, answer),
+                text::BY_GUEST.get(),
+                String::new(),
+                Some(text::OVERRULE.get()),
+            ),
             AnsweredBy::System => (String::new(), text::SKIPPED.get(), reason.clone(), None),
         },
         Outcome::Withdrawn(why) => (String::new(), text::WITHDRAWN.get(), why.clone(), None),

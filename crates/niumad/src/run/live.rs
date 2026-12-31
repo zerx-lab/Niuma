@@ -169,6 +169,19 @@ impl Transcript {
         (reset || !entries.is_empty()).then_some((reset, entries))
     }
 
+    /// Every entry there is, as it is now.
+    pub fn all(&self) -> Vec<LiveEntry> {
+        let state = self.lock();
+        let mut entries = read(&self.path);
+        for Slot { entry, .. } in &state.entries {
+            match entries.iter_mut().rev().find(|old| old.id == entry.id) {
+                Some(old) => old.clone_from(entry),
+                None => entries.push(entry.clone()),
+            }
+        }
+        entries
+    }
+
     /// Writes everything that is not in the file yet.
     pub fn save(&self) {
         let mut state = self.lock();
@@ -248,7 +261,7 @@ pub(crate) fn tail(path: &Path) -> Vec<LiveEntry> {
     entries
 }
 
-fn read(path: &Path) -> Vec<LiveEntry> {
+pub(crate) fn read(path: &Path) -> Vec<LiveEntry> {
     let text = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),

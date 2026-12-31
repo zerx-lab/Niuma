@@ -28,6 +28,7 @@ pub fn needs_approval(
     match source {
         // Idle work is a menu the owner picks from, so it asks already.
         Source::Owner | Source::System | Source::Idle => false,
+        Source::Guest(_) => true,
         // Anything but an explicit `run` fails closed for a stranger's text.
         _ if trust == Trust::Public && policy != PublicPolicy::Run => true,
         Source::Webhook(_) => false,

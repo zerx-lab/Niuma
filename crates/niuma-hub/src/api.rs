@@ -105,6 +105,37 @@ pub struct GithubSecret {
     pub secret: String,
 }
 
+/// A tool of others that reaches the team over `/mcp`. Times are Unix
+/// milliseconds.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Guest {
+    pub name: String,
+    pub scopes: Vec<String>,
+    /// None is every project.
+    pub projects: Vec<String>,
+    pub created: i64,
+    pub expires: Option<i64>,
+    pub seen: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NewGuest {
+    pub name: String,
+    /// `read` comes with any.
+    pub scopes: Vec<String>,
+    pub projects: Vec<String>,
+    /// None never expires.
+    pub days: Option<u32>,
+}
+
+/// A new guest. Its token shows only this once.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GuestCreated {
+    #[serde(flatten)]
+    pub guest: Guest,
+    pub token: String,
+}
+
 /// One page of `GET /api/files/changes`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Changes {
@@ -554,6 +585,23 @@ impl Hub {
         self.json(self.get("/api/hooks")).await
     }
 
+    pub async fn guests(&self) -> Result<Vec<Guest>> {
+        #[derive(Deserialize)]
+        struct Guests {
+            guests: Vec<Guest>,
+        }
+        Ok(self.json::<Guests>(self.get("/api/guests")).await?.guests)
+    }
+
+    pub async fn add_guest(&self, guest: &NewGuest) -> Result<GuestCreated> {
+        self.json(self.post("/api/guests").json(guest)).await
+    }
+
+    pub async fn remove_guest(&self, name: &str) -> Result<()> {
+        self.done(self.delete(&format!("/api/guests/{}", segment(name))))
+            .await
+    }
+
     pub async fn create_hook(&self, hook: &Hook) -> Result<HookCreated> {
         self.json(self.post("/api/hooks").json(hook)).await
     }
@@ -622,7 +670,10 @@ impl Hub {
 
     /// What waits for the primary. Everything up to `after` is dropped.
     pub async fn inbox(&self, after: u64) -> Result<Vec<InboxItem>> {
-        let request = self.get("/api/host/inbox").query(&[("after", after)]);
+        // `guests` says that this version can read their requests.
+        let request = self
+            .get("/api/host/inbox")
+            .query(&[("after", after), ("guests", 1)]);
         Ok(self.json::<Inbox>(request).await?.items)
     }
 

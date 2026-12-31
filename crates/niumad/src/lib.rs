@@ -11,6 +11,7 @@ pub mod events;
 pub mod flows;
 pub mod gate;
 pub mod github;
+pub mod guests;
 pub mod home;
 pub mod inbox;
 pub mod judge;
