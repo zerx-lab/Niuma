@@ -27,7 +27,7 @@
 | `routines` | routines, idle work, digest after a rest (primary) | `run_due`, `idle`, `digest` |
 | `flows` | routines whose script finds the work, and the `flow` tool (primary) | `scan`, `wake`, `tools` |
 | `status` | heartbeat, `Status` for the app | `heartbeat`, `publish` |
-| `ask` | one answer from a model, through ACP, without tools | `ask`, `Warm` |
+| `ask` | one answer from a model, through ACP, without tools; reads the models and thinking levels of each installed runtime once per start, and of those installed later | `ask`, `Warm`, `read_models` |
 | `brain` | the chat | `answer` |
 | `judge` | the judge and the planner | `rule_open`, `plan_inbox` |
 | `run` | one run of a task: `run/{mod,prompt,workspace,result,live}.rs` | `start`, `Runs` |
@@ -35,7 +35,8 @@
 | `gate` | shims, `niumad gate`, answers to permission requests | `Shims`, `answer`, `main` |
 | `github` | `gh` calls, routing of deliveries, audited tools, notes | `github/{gh,route,tools,notes}.rs` |
 | `accounts` | accounts, cooldowns, login | `Accounts` |
-| `resources` | load, how many runs fit, disk cleanup | `Governor` |
+| `resources` | load, how many runs and build jobs fit, disk cleanup | `Governor` |
+| `memory` | the memory limit of the systemd service, which follows what the machine has left | `Guard` |
 | `runtimes` | built-in and custom runtimes with their settings applied | `resolve`, `order_for` |
 | `cli` | `niumad` commands | `main` |
 

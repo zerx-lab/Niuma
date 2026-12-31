@@ -31,6 +31,7 @@ Niuma runs a small team of AI agents on the owner's machines. It keeps the execu
 | `crates/niuma-core` | Wire types (`model/`), the data folder's files (`doc`, `store`), rules without I/O (`rest`, `autonomy`, `gates`, `schedule`) |
 | `crates/niuma-hub` | Async client of the Worker's API, for the daemon and the app |
 | `crates/niuma-acp` | ACP client over stdio, v1 and v2 behind one interface; the runtime catalog |
+| `crates/niuma-github` | GitHub's pull requests, issues and Actions as a view of the app, ported from Tern. It asks through the `gh` of the machine the app runs on |
 | `crates/niumad` | The daemon and its command line |
 | `src/` | The app |
 | `cloud/` | The Worker (TypeScript, run and tested with Bun and wrangler) |
@@ -183,6 +184,13 @@ hosts silent for 20 minutes · wake parents · planner · judge · proposals · 
 **Start.** Candidates are `inbox` tasks past `not_before`, not held by rest, archive or their project's `max_parallel`,
 whose host, capabilities and runtimes this machine has with a usable account, sorted by priority, then creation. A task
 with a session waits up to 10 minutes for the host that has it. Claiming is a commit.
+
+**Memory.** On Linux the systemd service keeps 15% of the memory and of the swap free: every 5 s `niumad` sets its own
+`MemoryMax` and `MemorySwapMax` to what it uses plus what the machine has beyond that, and gives some back once others
+leave less than 12%. `systemd-oomd` acts at 10%, and would kill the service with all runs. At the limit the kernel kills
+a build first (`niumad gate` raises the `oom_score_adj` of cargo, npm, pnpm and bun), and `OOMPolicy=continue` keeps the
+rest running. Build jobs are limited to one per 1.5 GB that is free. Each run has its own `TMPDIR` in `tmp/<task>/`,
+removed after it.
 
 **Run.** Workspace → prompt → ACP session (resumed when the task has one on this host) → turns until a result. The run
 ends with the `finish` tool. A turn that ends without it gets up to `reminders` reminders naming what is missing (an

@@ -15,9 +15,16 @@ rebuilds what a person may be typing in or have focused. Lists go through `ui::K
 
 | File | Interface |
 |---|---|
-| `src/markdown.rs` | `struct Markdown`; `Markdown::mount(doc, parent) -> Markdown`, `set(&mut self, doc, source: &str)`: headings, lists, task lists, quotes, code, tables, links, bold, italics, inline code. Text a page got from outside never becomes markup of its own. Unchanged blocks keep their nodes, so a streamed text can be selected. |
+| `src/markdown.rs` | `struct Markdown`; `Markdown::mount(doc, parent) -> Markdown`, `set(&mut self, doc, source: &str)`, `show(…, streaming: bool)` for a text that still grows: Tern's Markdown view, with highlighted code, diffs, Mermaid diagrams, SVG, math, tables and callouts. Scripts stay text, images are not loaded, links go through the shell. A bare address is a link among Chinese words too, and a commit's hash in backticks is one (`CommitLink`). Unchanged blocks keep their nodes, so a streamed text can be selected. |
+| `src/output.rs` | What a tool call gave, drawn by its form: `read` tells a diff, a document and terminal text apart, `draw` shows it, `tail` gives the last lines of a running command. |
+| `src/agent.rs` | `Agent::of_task`, `Agent::of_chat`: the runtime, model and thinking level work has or would start with; `AgentLine` shows them with the project in a composer's `lead`, and a click on it picks another model or thinking level: for the task, or for the chat in the settings. |
 | `src/card.rs` | `struct Card`; `Card::mount(doc, parent, link, id: &str) -> Card`, `update(&mut self, doc, ctx: &Ctx, view: &DecisionView)`: a decision, menu or proposals card with its options, a free answer, its state once answered. |
 | `src/feed.rs` | `struct Feed`; `Feed::mount(doc, parent, link, project: Option<&str>) -> Feed`, `update(&mut self, doc, ctx: &Ctx, changes)`: the messages of a channel with cards and task results in them, and the composer. |
+| `src/compose.rs` | `struct ComposeBox`; `ComposeBox::mount(doc, parent, composer: Composer, send: &str) -> ComposeBox`: the box every message is written in. What belongs to the message (attach, runtime, a hint) goes into `lead`, the row before the send button. |
+| `src/panels.rs` | `enum Panel` (`Sidebar`, `Facts`) with its limits; `mount_grip(doc, node, link, panel)`: the edge that resizes it. The shell keeps width and visibility on this machine and puts them on `#app` as `--side-w`, `--facts-w`, `side-hidden` and `facts-hidden`. |
+| `src/lightbox.rs` | `open(doc, Shot)`: a picture large over the window, zoomed with the wheel, a pinch, a double click or the keys. The pictures of messages and of GitHub's pages open in it. |
+| `src/shell.rs` | `set_about(doc, node, task, project)`: says which work the texts in a node are about. The shell looks for a commit named by its hash alone in the repositories linked next to it, then in those of that task and project. |
+| `src/github.rs` | `Split`, the panel of GitHub beside the page, and `references`, the pull requests, issues and runs a task's key and texts name. The pages in it are `crates/niuma-github`. |
 | `src/pages/tasks.rs` | `TaskRow` as used in lists: state dot, title, project dot when the list mixes projects, member, runtime, time or the reason it waits. |
 | `src/pages/mod.rs` | `Mode` (`Main`, `Board`, `List`) is part of `Page::Overview` and `Page::Project`, so back and forward move between views too. |
 
@@ -28,6 +35,18 @@ theme's colors: their empty parts move the window, a double click zooms it. On m
 them, and `--tl-inset` is the room they need (0 in full screen). On Linux and Windows the app draws minimize, maximize
 and close at the end of the bar (`html.csd`). Whatever goes into the bar and takes a click needs
 `app-region: no-drag`; `shell.css` says so for buttons and segmented controls.
+
+## Side panels
+
+The sidebar and the facts of a task are resized by dragging their edge or with the arrow keys on it; a double click
+brings the default width back. Dragged to less than half of its least width, a panel closes. ⌘B and the buttons in the
+bar open and close them with a short slide. Where the page has less than 742px, the facts stand in the page instead
+and do not close.
+
+A pull request, an issue, an Actions run or a commit opens in a split at the right, from a task's facts and from any
+text that links to it; with ⌥ a link opens in the browser. The split's edge can be dragged, it can take the page's
+room, and below 1040px it lies over the page. Its width and how its diffs are drawn (side by side, wrapped) are kept
+on this machine.
 
 ## Views
 
@@ -55,12 +74,12 @@ the task there (with undo). Status columns take no drops: the scheduler owns the
 | Overview | The views above. Header: new task. |
 | Project | The views above. Header: settings of the project, new task. |
 | Team chat | The channel of the whole team, for what belongs to no project. Its own sidebar row under the overview. |
-| Task | Title, state, facts, actions (cancel, retry, priority, project, member), the card when blocked, body, live transcript while it runs, runs so far, thread with a composer. |
+| Task | Title, state, facts, actions (cancel, retry, priority, project, member), body, then one history in the order things happened: messages, finished runs and the live transcript. The card when blocked is at its end. The page follows the end until the reader scrolls up; the composer stays at the bottom. |
 | Project settings | Name, goal, color, repositories, checks, folders per machine, member, runtimes, parallel limit, own rest hours, webhooks, archive, delete. |
 | Automation | Routines, GitHub webhook, generic hooks, deliveries with outcome and replay. |
 | Reports | Files under `reports/`, rendered. |
 | Hosts | Machines: load, runtimes with ACP version, accounts, running tasks, how to add one. |
-| Settings | General, members, runtimes, accounts and secrets, rest hours, notifications, safety. |
+| Settings | General, members, runtimes and MCP servers, accounts and secrets, rest hours, notifications, safety. Members, runtimes, MCP servers and accounts are lists; a dialog adds or edits one. Only installed runtimes are listed and offered; the other built-in ones are named under the list. |
 | Login | Email, then the code. |
 
 ## Rules
@@ -72,5 +91,8 @@ the task there (with undo). Status columns take no drops: the scheduler owns the
 - Styles of a page live in its own file under `src/styles/`. Theme variables only.
 - A form saves as a whole with one accent button, shows what is wrong next to the field, and keeps what was typed when
   another machine changes the data meanwhile. A switch saves at once.
+- Notifications are off until the owner turns them on in the settings, for each machine (`desktop.json`). Only that
+  switch asks for the system's permission; while the system refuses, or the app runs outside a bundle on macOS, none
+  are posted and the settings say why. The kinds to notify about are shared by all machines.
 - Every state has a picture: loading, empty, error, long texts, narrow window. Scripts are in `goldens/<area>.txt`.
 - Nothing is lost silently: deleting a project or a hook asks first and names what goes.
