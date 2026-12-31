@@ -50,6 +50,11 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # The app's tests draw; a runner has no GPU, so Mesa's lavapipe does it.
+      - name: Install a Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
       - run: cargo test --workspace --locked
       - name: Test the Worker
         working-directory: cloud
