@@ -10,8 +10,9 @@ use niuma_core::{NotifySettings, Settings};
 
 use super::{Latest, form, form::Form};
 use crate::{
+    access::{Alerts, Permission},
     pages::{Ctx, View},
-    shell::Link,
+    shell::{Intent, Link},
     state::Changes,
     text,
     ui::{element, text_element},
@@ -46,18 +47,117 @@ const KINDS: [Kind; 3] = [
     ),
 ];
 
-pub struct Notify {
-    latest: Latest,
-    switches: [SwitchHandle; 3],
+/// The notifications of this machine: on or off, why not, and a way to try
+/// them.
+struct Machine {
+    switch: SwitchHandle,
+    state: NodeId,
+    /// The way to the system's settings, while those refuse.
+    blocked: NodeId,
+    test: NodeId,
 }
 
-impl Notify {
-    pub fn mount(doc: &mut Document, parent: NodeId, link: &Link, latest: Latest) -> Self {
+/// A row with a button at its end, hidden at first.
+fn action(
+    doc: &mut Document,
+    parent: NodeId,
+    id: &str,
+    words: (text::Text, text::Text),
+    label: text::Text,
+    link: &Link,
+    intent: Intent,
+) -> NodeId {
+    let row = element(doc, parent, Tag::Div, "frm-bar");
+    doc.set_attr(row, "hidden", true);
+    let about = element(doc, row, Tag::Div, "frm-words");
+    text_element(doc, about, Tag::Span, "frm-item-name", words.0.get());
+    text_element(doc, about, Tag::P, "frm-hint", words.1.get());
+    let link = link.clone();
+    form::button(doc, row, id, label.get(), move |doc| {
+        link.send(doc, intent.clone());
+    });
+    row
+}
+
+impl Machine {
+    fn mount(doc: &mut Document, parent: NodeId, link: &Link) -> Self {
         let card = form::group(
             doc,
             parent,
             text::SECTION_NOTIFY.get(),
             text::SECTION_NOTIFY_HINT.get(),
+        );
+        let slot = element(doc, card, Tag::Div, "frm-switch");
+        let words = element(doc, slot, Tag::Div, "frm-words");
+        let label = text::NOTIFY_SYSTEM.get();
+        text_element(doc, words, Tag::Span, "frm-item-name", label);
+        let state = element(doc, words, Tag::P, "frm-hint");
+        doc.set_attr(state, "id", "notify-state");
+        doc.set_attr(state, "role", "status");
+        let turns = link.clone();
+        let switch = form::toggle(doc, slot, "notify-on", label, move |doc, on| {
+            turns.send(doc, Intent::Notifications(on));
+        });
+        let blocked = action(
+            doc,
+            card,
+            "notify-open-settings",
+            (text::NOTIFY_BLOCKED, text::NOTIFY_BLOCKED_HINT),
+            text::NOTIFY_OPEN_SETTINGS,
+            link,
+            Intent::NotificationSettings,
+        );
+        let test = action(
+            doc,
+            card,
+            "notify-test",
+            (text::NOTIFY_TEST, text::NOTIFY_TEST_HINT),
+            text::NOTIFY_TEST_SEND,
+            link,
+            Intent::TestNotification,
+        );
+        Self {
+            switch,
+            state,
+            blocked,
+            test,
+        }
+    }
+
+    fn show(&self, doc: &mut Document, alerts: Alerts) {
+        let state = match alerts.permission {
+            Permission::Unavailable => text::NOTIFY_UNAVAILABLE,
+            _ if alerts.asking => text::NOTIFY_ASKING,
+            Permission::Denied => text::NOTIFY_DENIED,
+            _ if alerts.on => text::NOTIFY_ON,
+            Permission::Granted => text::NOTIFY_OFF,
+            Permission::Unknown | Permission::NotAsked => text::NOTIFY_NOT_ASKED,
+        };
+        doc.set_text(self.state, state.get());
+        // A click turned the switch already; the system may have refused.
+        self.switch.set_checked(doc, alerts.on || alerts.asking);
+        self.switch
+            .set_disabled(doc, alerts.permission == Permission::Unavailable);
+        let denied = alerts.permission == Permission::Denied;
+        form::show(doc, self.blocked, denied && !alerts.asking);
+        form::show(doc, self.test, alerts.on);
+    }
+}
+
+pub struct Notify {
+    latest: Latest,
+    machine: Machine,
+    switches: [SwitchHandle; 3],
+}
+
+impl Notify {
+    pub fn mount(doc: &mut Document, parent: NodeId, link: &Link, latest: Latest) -> Self {
+        let machine = Machine::mount(doc, parent, link);
+        let card = form::group(
+            doc,
+            parent,
+            text::NOTIFY_KINDS.get(),
+            text::NOTIFY_KINDS_HINT.get(),
         );
         let switches = KINDS.map(|(id, label, _, set)| {
             let (latest, link) = (latest.clone(), link.clone());
@@ -65,12 +165,17 @@ impl Notify {
                 latest.save(doc, &link, |s| set(&mut s.notify, on));
             })
         });
-        Self { latest, switches }
+        Self {
+            latest,
+            machine,
+            switches,
+        }
     }
 }
 
 impl View for Notify {
-    fn update(&mut self, doc: &mut Document, _ctx: &Ctx, changes: Changes) {
+    fn update(&mut self, doc: &mut Document, ctx: &Ctx, changes: Changes) {
+        self.machine.show(doc, ctx.alerts);
         if changes.any(Changes::SETTINGS) {
             let notify = self.latest.get().notify.clone();
             for (switch, (_, _, get, _)) in self.switches.iter_mut().zip(KINDS) {

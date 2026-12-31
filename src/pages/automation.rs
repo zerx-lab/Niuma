@@ -565,8 +565,6 @@ fn segmented(
     (row, node)
 }
 
-/// Opens `form` in a dialog over the app. Its accent button and ⏎ in a field
-/// run `submit`; the dialog closes when that returns true.
 fn form_dialog(
     doc: &mut Document,
     title: &str,
@@ -574,9 +572,19 @@ fn form_dialog(
     form: NodeId,
     submit: impl Fn(&mut Document) -> bool + 'static,
 ) {
-    let Some(app) = doc.get_element_by_id("app") else {
-        return;
-    };
+    open_form(doc, Dialog::new(title), verb, form, submit);
+}
+
+/// Opens `form` in `dialog` over the app. Its accent button and ⏎ in a field
+/// run `submit`; the dialog closes when that returns true.
+pub(super) fn open_form(
+    doc: &mut Document,
+    dialog: Dialog,
+    verb: &str,
+    form: NodeId,
+    submit: impl Fn(&mut Document) -> bool + 'static,
+) -> Option<DialogHandle> {
+    let app = doc.get_element_by_id("app")?;
     let slot: Rc<Cell<Option<DialogHandle>>> = Rc::default();
     let own = Rc::clone(&slot);
     let run: Rc<dyn Fn(&mut Document)> = Rc::new(move |doc: &mut Document| {
@@ -594,7 +602,7 @@ fn form_dialog(
         }
         false
     });
-    let dialog = Dialog::new(title)
+    let dialog = dialog
         .size(DialogSize::Md)
         .cancel(text::CANCEL.get())
         .primary(verb, move |doc| run(doc))
@@ -602,6 +610,7 @@ fn form_dialog(
         .open(doc, app);
     slot.set(Some(dialog));
     dialog.focus_first(doc);
+    Some(dialog)
 }
 
 /// Asks before something is lost for good.

@@ -8,8 +8,8 @@ use std::{
 };
 
 use brayer::{
-    kit::{ComboHandle, SegmentedAction},
-    ui::{Document, NodeId, Tag},
+    kit::{ComboHandle, DialogHandle, SegmentedAction},
+    ui::{Document, EventKind, NodeId, Tag},
 };
 use niuma_acp::catalog::{self, How};
 use niuma_core::{
@@ -86,19 +86,21 @@ impl McpDraft {
     }
 }
 
+/// The open dialog of a runtime.
 struct RuntimeEditor {
     /// None while a runtime is added.
     id: Option<String>,
-    node: NodeId,
+    dialog: DialogHandle,
     form: Rc<RefCell<Form<RuntimeDraft>>>,
     model: ComboHandle,
     suggested: Vec<String>,
 }
 
+/// The open dialog of an MCP server.
 struct McpEditor {
     /// The server's name before this edit; none while one is added.
     name: Option<String>,
-    node: NodeId,
+    dialog: DialogHandle,
     form: Rc<RefCell<Form<McpDraft>>>,
 }
 
@@ -106,9 +108,7 @@ struct State {
     link: Link,
     latest: Latest,
     known: RefCell<Vec<RuntimeView>>,
-    host: NodeId,
     editor: RefCell<Option<RuntimeEditor>>,
-    mcp_host: NodeId,
     mcp: RefCell<Option<McpEditor>>,
 }
 
@@ -117,6 +117,9 @@ pub struct Runtimes {
     order: Order,
     list: NodeId,
     rows: Keyed<ItemRow>,
+    /// The built-in runtimes no machine has.
+    absent: NodeId,
+    absent_chips: Keyed<()>,
     servers: NodeId,
     server_rows: Keyed<ItemRow>,
     no_servers: NodeId,
@@ -164,9 +167,16 @@ impl State {
         ids
     }
 
+    /// Whether the runtime is installed, or the owner's own or changed one.
+    fn listed(&self, id: &str) -> bool {
+        self.latest.get().runtimes.contains_key(id)
+            || (self.known.borrow().iter()).any(|r| r.id == id && (r.custom || !r.hosts.is_empty()))
+    }
+
     fn items(&self) -> Vec<Item> {
         self.ids()
             .into_iter()
+            .filter(|id| self.listed(id))
             .map(|id| {
                 let name = self.name(&id);
                 let known = self.known.borrow();
@@ -201,21 +211,8 @@ impl State {
         });
     }
 
-    fn close(&self, doc: &mut Document) {
-        if let Some(editor) = self.editor.borrow_mut().take() {
-            doc.remove(editor.node);
-        }
-    }
-
     fn open(self: &Rc<Self>, doc: &mut Document, id: Option<String>) {
-        self.close(doc);
-        let node = element(doc, self.host, Tag::Div, "frm-editor");
-        doc.set_attr(node, "id", "runtime-editor");
-        let title = id
-            .as_deref()
-            .map_or_else(|| text::RUNTIME_NEW.get().to_owned(), |id| self.name(id));
-        text_element(doc, node, Tag::H2, "frm-title", &title);
-        let card = element(doc, node, Tag::Div, "frm-card");
+        let card = form::dialog_fields(doc, "runtime-editor");
         let mut form = Form::<RuntimeDraft>::default();
         let built_in = id.as_deref().and_then(catalog::runtime);
         let custom = built_in.is_none();
@@ -352,24 +349,11 @@ impl State {
             },
         );
 
-        let save = form.footer(doc, card, "runtime-save", text::SAVE.get());
-        let weak = Rc::downgrade(self);
-        doc.on(save, brayer::ui::EventKind::Click, move |doc, _| {
-            if let Some(state) = weak.upgrade() {
-                state.save(doc);
-            }
-        });
-        let bar = element(doc, node, Tag::Div, "frm-bar");
-        let weak = Rc::downgrade(self);
-        form::button(doc, bar, "runtime-close", text::CLOSE.get(), move |doc| {
-            if let Some(state) = weak.upgrade() {
-                state.close(doc);
-            }
-        });
-        if custom && let Some(id) = id.clone() {
+        let name = id.as_deref().map(|id| self.name(id));
+        let delete = id.clone().filter(|_| custom).map(|id| {
             let weak = Rc::downgrade(self);
             let name = self.name(&id);
-            form::button(doc, bar, "runtime-delete", text::DELETE.get(), move |doc| {
+            Box::new(move |doc: &mut Document| {
                 let (weak, id) = (weak.clone(), id.clone());
                 form::confirm(
                     doc,
@@ -382,11 +366,22 @@ impl State {
                         }
                     },
                 );
-            });
-        }
+            }) as form::Action
+        });
+        let state = Rc::clone(self);
+        let Some(dialog) = form::edit_dialog(
+            doc,
+            "runtime",
+            (name.as_deref(), text::RUNTIME_NEW.get()),
+            card,
+            move |doc| state.save(doc),
+            delete,
+        ) else {
+            return;
+        };
         *self.editor.borrow_mut() = Some(RuntimeEditor {
             id,
-            node,
+            dialog,
             form: Rc::new(RefCell::new(form)),
             model,
             suggested: Vec::new(),
@@ -408,6 +403,7 @@ impl State {
     }
 
     fn fill(&self, doc: &mut Document) {
+        form::drop_closed(doc, &self.editor, |editor| editor.dialog);
         let mut held = self.editor.borrow_mut();
         let Some(editor) = held.as_mut() else {
             return;
@@ -431,38 +427,35 @@ impl State {
         }
     }
 
-    fn save(&self, doc: &mut Document) {
+    /// Sends what the runtime's dialog holds; false keeps it open.
+    fn save(&self, doc: &mut Document) -> bool {
         let Some((id, form)) = self
             .editor
             .borrow()
             .as_ref()
             .map(|editor| (editor.id.clone(), Rc::clone(&editor.form)))
         else {
-            return;
+            return true;
         };
         let base = id.as_deref().map(|id| self.draft(id)).unwrap_or_default();
         let Some(next) = form.borrow_mut().submit(doc, &base) else {
-            return;
+            return false;
         };
         self.change(doc, &next.id, |own| {
             // The switch is not part of the form.
             let disabled = own.disabled;
-            *own = next.own.clone();
+            *own = next.own;
             own.disabled = disabled;
         });
-        if id.is_none()
-            && let Some(editor) = self.editor.borrow_mut().as_mut()
-        {
-            editor.id = Some(next.id.clone());
-            if let Some(row) = editor.form.borrow().row("runtime-id") {
-                form::show(doc, row.root, false);
-            }
-        }
+        *self.editor.borrow_mut() = None;
+        true
     }
 
     /// Removes the owner's runtime from the settings and the orders there.
     fn delete(&self, doc: &mut Document, id: &str) {
-        self.close(doc);
+        if let Some(editor) = self.editor.borrow_mut().take() {
+            editor.dialog.close(doc);
+        }
         self.latest.save(doc, &self.link, |s| {
             s.runtimes.remove(id);
             s.runtime_order.retain(|held| held != id);
@@ -472,10 +465,13 @@ impl State {
         });
     }
 
-    fn close_server(&self, doc: &mut Document) {
+    fn delete_server(&self, doc: &mut Document, name: &str) {
         if let Some(editor) = self.mcp.borrow_mut().take() {
-            doc.remove(editor.node);
+            editor.dialog.close(doc);
         }
+        self.latest.save(doc, &self.link, |s| {
+            s.mcp_servers.retain(|server| server.name != name);
+        });
     }
 
     fn server(&self, name: &str) -> McpDraft {
@@ -489,15 +485,9 @@ impl State {
     }
 
     fn open_server(self: &Rc<Self>, doc: &mut Document, name: Option<String>) {
-        self.close_server(doc);
-        let node = element(doc, self.mcp_host, Tag::Div, "frm-editor");
-        doc.set_attr(node, "id", "mcp-editor");
-        let title = name.as_deref().unwrap_or(text::MCP_NEW.get());
-        text_element(doc, node, Tag::H2, "frm-title", title);
-        let card = element(doc, node, Tag::Div, "frm-card");
+        let card = form::dialog_fields(doc, "mcp-editor");
         let mut form = Form::<McpDraft>::default();
         let weak = Rc::downgrade(self);
-        let own = name.clone();
         form.text(
             doc,
             card,
@@ -513,7 +503,7 @@ impl State {
                     let servers = &state.latest.get().mcp_servers;
                     servers.iter().any(|server| server.name == value)
                 });
-                if taken && own.as_deref() != Some(value) && d.name != value {
+                if taken && d.name != value {
                     return Err(text::NAME_TAKEN.get().to_owned());
                 }
                 value.clone_into(&mut d.name);
@@ -594,14 +584,7 @@ impl State {
             },
         );
 
-        let save = form.footer(doc, card, "mcp-save", text::SAVE.get());
         let form = Rc::new(RefCell::new(form));
-        let weak = Rc::downgrade(self);
-        doc.on(save, brayer::ui::EventKind::Click, move |doc, _| {
-            if let Some(state) = weak.upgrade() {
-                state.save_server(doc);
-            }
-        });
         let weak_form = Rc::downgrade(&form);
         doc.on_action::<SegmentedAction>(kind.root, move |doc, action| {
             let SegmentedAction::Select(value) = action;
@@ -610,16 +593,14 @@ impl State {
             }
             true
         });
-        let bar = element(doc, node, Tag::Div, "frm-bar");
-        let weak = Rc::downgrade(self);
-        form::button(doc, bar, "mcp-close", text::CLOSE.get(), move |doc| {
-            if let Some(state) = weak.upgrade() {
-                state.close_server(doc);
-            }
-        });
-        if let Some(name) = name.clone() {
+        let draft = name.as_deref().map(|name| self.server(name));
+        let draft = draft.unwrap_or_default();
+        form.borrow_mut().merge(doc, &draft);
+        show_transport(doc, &form.borrow(), draft.http);
+
+        let delete = name.clone().map(|name| {
             let weak = Rc::downgrade(self);
-            form::button(doc, bar, "mcp-delete", text::DELETE.get(), move |doc| {
+            Box::new(move |doc: &mut Document| {
                 let (weak, name) = (weak.clone(), name.clone());
                 form::confirm(
                     doc,
@@ -628,37 +609,42 @@ impl State {
                     text::DELETE_MCP.get(),
                     move |doc| {
                         if let Some(state) = weak.upgrade() {
-                            state.close_server(doc);
-                            state.latest.save(doc, &state.link, |s| {
-                                s.mcp_servers.retain(|server| server.name != name);
-                            });
+                            state.delete_server(doc, &name);
                         }
                     },
                 );
-            });
-        }
-        let draft = name.as_deref().map(|name| self.server(name));
-        let draft = draft.unwrap_or_default();
-        form.borrow_mut().merge(doc, &draft);
-        show_transport(doc, &form.borrow(), draft.http);
-        *self.mcp.borrow_mut() = Some(McpEditor { name, node, form });
+            }) as form::Action
+        });
+        let state = Rc::clone(self);
+        let Some(dialog) = form::edit_dialog(
+            doc,
+            "mcp",
+            (name.as_deref(), text::MCP_NEW.get()),
+            card,
+            move |doc| state.save_server(doc),
+            delete,
+        ) else {
+            return;
+        };
+        *self.mcp.borrow_mut() = Some(McpEditor { name, dialog, form });
     }
 
-    fn save_server(&self, doc: &mut Document) {
+    /// Sends what the server's dialog holds; false keeps it open.
+    fn save_server(&self, doc: &mut Document) -> bool {
         let Some((name, form)) = self
             .mcp
             .borrow()
             .as_ref()
             .map(|editor| (editor.name.clone(), Rc::clone(&editor.form)))
         else {
-            return;
+            return true;
         };
         let base = name
             .as_deref()
             .map(|name| self.server(name))
             .unwrap_or_default();
         let Some(next) = form.borrow_mut().submit(doc, &base) else {
-            return;
+            return false;
         };
         self.latest.save(doc, &self.link, |s| {
             let held = name
@@ -676,9 +662,8 @@ impl State {
                 }),
             }
         });
-        if let Some(editor) = self.mcp.borrow_mut().as_mut() {
-            editor.name = Some(next.name);
-        }
+        *self.mcp.borrow_mut() = None;
+        true
     }
 }
 
@@ -725,22 +710,22 @@ impl Runtimes {
             text::SECTION_RUNTIMES_HINT.get(),
         );
         let list = element(doc, card, Tag::Div, "frm-list");
+        let absent = element(doc, card, Tag::Div, "frm-absent");
+        doc.set_attr(absent, "id", "runtimes-absent");
+        text_element(doc, absent, Tag::P, "frm-hint", text::RUNTIMES_ABSENT.get());
+        let absent_chips = element(doc, absent, Tag::Div, "frm-chips");
         let add = element(doc, card, Tag::Div, "frm-bar");
-        let host = element(doc, parent, Tag::Div, "frm-slot");
 
         let mcp_card = form::group(doc, parent, text::MCP.get(), text::MCP_HINT.get());
         let servers = element(doc, mcp_card, Tag::Div, "frm-list");
         let no_servers = form::note(doc, mcp_card, text::MCP_EMPTY.get());
         let mcp_add = element(doc, mcp_card, Tag::Div, "frm-bar");
-        let mcp_host = element(doc, parent, Tag::Div, "frm-slot");
 
         let state = Rc::new(State {
             link: link.clone(),
             latest,
             known: RefCell::default(),
-            host,
             editor: RefCell::default(),
-            mcp_host,
             mcp: RefCell::default(),
         });
         let weak = Rc::downgrade(&state);
@@ -766,6 +751,8 @@ impl Runtimes {
             order,
             list,
             rows: Keyed::default(),
+            absent: absent_chips,
+            absent_chips: Keyed::default(),
             servers,
             server_rows: Keyed::default(),
             no_servers,
@@ -800,6 +787,41 @@ impl Runtimes {
                 )
             },
             |doc, _, row, item| form::update_row(doc, row, item),
+        );
+
+        let absent: Vec<(String, String)> = self
+            .state
+            .ids()
+            .into_iter()
+            .filter(|id| !self.state.listed(id))
+            .map(|id| {
+                let name = self.state.name(&id);
+                (id, name)
+            })
+            .collect();
+        if let Some(block) = doc.parent(self.absent) {
+            form::show(doc, block, !absent.is_empty());
+        }
+        self.absent_chips.sync(
+            doc,
+            self.absent,
+            &absent,
+            |(id, _)| id,
+            |doc, (id, name)| {
+                let chip = doc.create(Tag::Button);
+                doc.add_class(chip, "frm-chip");
+                doc.set_attr(chip, "type", "button");
+                doc.set_attr(chip, "id", format!("runtime-absent-{id}"));
+                doc.append_text(chip, name);
+                let (weak, id) = (weak.clone(), id.clone());
+                doc.on(chip, EventKind::Click, move |doc, _| {
+                    if let Some(state) = weak.upgrade() {
+                        state.open(doc, Some(id.clone()));
+                    }
+                });
+                (chip, ())
+            },
+            |_, _, (), _| {},
         );
 
         let servers: Vec<Item> = self
@@ -867,28 +889,25 @@ impl View for Runtimes {
                 .borrow_mut()
                 .clone_from(&ctx.store.status.runtimes);
         }
+        let order = self.state.latest.get().runtime_order.clone();
         let items: Vec<(String, String)> = self
             .state
             .ids()
             .into_iter()
+            .filter(|id| self.state.listed(id) || order.contains(id))
             .map(|id| {
                 let name = self.state.name(&id);
                 (id, name)
             })
             .collect();
         self.order.items(doc, items);
-        if changes.any(Changes::SETTINGS) {
-            let chosen = self.state.latest.get().runtime_order.clone();
-            if self.order.chosen() != chosen {
-                form::Control::set(&self.order, doc, &chosen.join("\n"));
-            }
+        if changes.any(Changes::SETTINGS) && self.order.chosen() != order {
+            form::Control::set(&self.order, doc, &order.join("\n"));
         }
         self.paint(doc);
         self.state.fill(doc);
-        if let Some(editor) = self.state.editor.borrow().as_ref() {
-            editor.form.borrow_mut().confirm_saved(doc);
-        }
         if changes.any(Changes::SETTINGS) {
+            form::drop_closed(doc, &self.state.mcp, |editor| editor.dialog);
             let mcp = self
                 .state
                 .mcp
@@ -897,9 +916,7 @@ impl View for Runtimes {
                 .map(|editor| (editor.name.clone(), Rc::clone(&editor.form)));
             if let Some((Some(name), form)) = mcp {
                 let draft = self.state.server(&name);
-                let mut form = form.borrow_mut();
-                form.merge(doc, &draft);
-                form.confirm_saved(doc);
+                form.borrow_mut().merge(doc, &draft);
             }
         }
     }

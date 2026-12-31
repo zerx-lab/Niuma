@@ -9,7 +9,7 @@ use std::{
 
 use brayer::{
     icons::Icon,
-    kit::{Button, FieldHandle},
+    kit::{Button, Dialog, DialogHandle, FieldHandle, SelectAction},
     ui::{Document, EventKind, NodeId, Tag},
 };
 use jiff::{Timestamp, tz::TimeZone};
@@ -18,7 +18,7 @@ use niuma_core::{Account, HostView, RuntimeView, schedule, store::is_slug};
 
 use super::{
     Latest,
-    form::{self, Dropdown, Form, Item, ItemRow},
+    form::{self, Control as _, Dropdown, Form, Item, ItemRow},
     general::filled,
 };
 use crate::{
@@ -51,22 +51,19 @@ impl From<&Account> for Draft {
     }
 }
 
+/// The open dialog.
 struct Editor {
     /// None while an account is added.
     id: Option<String>,
-    node: NodeId,
+    dialog: DialogHandle,
     form: Rc<RefCell<Form<Draft>>>,
     runtime: Dropdown,
-    login: NodeId,
-    /// The command `login` shows.
-    command: String,
 }
 
 struct State {
     link: Link,
     latest: Latest,
     runtimes: RefCell<Vec<RuntimeView>>,
-    host: NodeId,
     editor: RefCell<Option<Editor>>,
 }
 
@@ -96,6 +93,36 @@ fn login_command(runtime: &str, id: &str) -> Option<String> {
     Some(format!("{variable}=~/.niuma/accounts/{id} {words}"))
 }
 
+/// Shows how to sign the account `id` of `runtime` in, or hides `row` when the
+/// runtime has no command for it.
+fn show_login(doc: &mut Document, row: form::Row, runtime: &str, id: &str) {
+    for child in doc.children(row.control).to_vec() {
+        doc.remove(child);
+    }
+    let command = login_command(runtime, id);
+    form::show(doc, row.root, command.is_some());
+    if let Some(command) = command {
+        form::command_line(doc, row.control, "account-login", &command);
+    }
+}
+
+/// The step after adding an account: signing it in.
+fn login_dialog(doc: &mut Document, runtime: &str, id: &str) {
+    let Some(app) = doc.get_element_by_id("app") else {
+        return;
+    };
+    let Some(command) = login_command(runtime, id) else {
+        return;
+    };
+    let fields = form::dialog_fields(doc, "account-login-step");
+    form::note(doc, fields, text::ACCOUNT_LOGIN_HINT.get());
+    form::command_line(doc, fields, "account-login", &command);
+    Dialog::new(text::account_login_title(id))
+        .cancel(text::CLOSE.get())
+        .body(move |doc, body| doc.append(body, fields))
+        .open(doc, app);
+}
+
 /// What each machine says about the account.
 fn states(account: &Account, hosts: &[HostView], now: Timestamp, zone: &TimeZone) -> Vec<String> {
     hosts
@@ -122,11 +149,7 @@ impl State {
     }
 
     fn runtime_options(&self) -> Vec<(String, String)> {
-        self.runtimes
-            .borrow()
-            .iter()
-            .map(|held| (held.id.clone(), held.name.clone()))
-            .collect()
+        crate::agent::offered(&self.runtimes.borrow(), &[])
     }
 
     fn account(&self, id: &str) -> Option<Draft> {
@@ -142,29 +165,16 @@ impl State {
     /// runtime.
     fn draft(&self, id: Option<&str>) -> Draft {
         id.and_then(|id| self.account(id)).unwrap_or_else(|| Draft {
-            runtime: self
-                .runtimes
-                .borrow()
-                .first()
-                .map(|held| held.id.clone())
-                .unwrap_or_default(),
+            runtime: crate::agent::installed(&self.runtimes.borrow())
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
             ..Draft::default()
         })
     }
 
-    fn close(&self, doc: &mut Document) {
-        if let Some(editor) = self.editor.borrow_mut().take() {
-            doc.remove(editor.node);
-        }
-    }
-
     fn open(self: &Rc<Self>, doc: &mut Document, id: Option<String>) {
-        self.close(doc);
-        let node = element(doc, self.host, Tag::Div, "frm-editor");
-        doc.set_attr(node, "id", "account-editor");
-        let title = id.as_deref().unwrap_or(text::ACCOUNT_NEW.get());
-        text_element(doc, node, Tag::H2, "frm-title", title);
-        let card = element(doc, node, Tag::Div, "frm-card");
+        let card = form::dialog_fields(doc, "account-editor");
         let mut form = Form::<Draft>::default();
 
         if id.is_none() {
@@ -243,24 +253,27 @@ impl State {
             },
         );
 
-        let save = form.footer(doc, card, "account-save", text::SAVE.get());
-        let weak = Rc::downgrade(self);
-        doc.on(save, EventKind::Click, move |doc, _| {
-            if let Some(state) = weak.upgrade() {
-                state.save(doc);
-            }
-        });
-        let login = element(doc, node, Tag::Div, "frm-login");
-        let bar = element(doc, node, Tag::Div, "frm-bar");
-        let weak = Rc::downgrade(self);
-        form::button(doc, bar, "account-close", text::CLOSE.get(), move |doc| {
-            if let Some(state) = weak.upgrade() {
-                state.close(doc);
-            }
-        });
+        form.merge(doc, &self.draft(id.as_deref()));
+        // A new account has its command in a step of its own.
         if let Some(id) = id.clone() {
+            let row = form::row(
+                doc,
+                card,
+                "account-login",
+                text::ACCOUNT_LOGIN.get(),
+                text::ACCOUNT_LOGIN_HINT.get(),
+            );
+            show_login(doc, row, &runtime.value(doc), &id);
+            doc.on_action::<SelectAction>(runtime.0, move |doc, action| {
+                let SelectAction::Change(runtime) = action;
+                show_login(doc, row, runtime, &id);
+                true
+            });
+        }
+
+        let delete = id.clone().map(|id| {
             let weak = Rc::downgrade(self);
-            form::button(doc, bar, "account-delete", text::DELETE.get(), move |doc| {
+            Box::new(move |doc: &mut Document| {
                 let (weak, id) = (weak.clone(), id.clone());
                 form::confirm(
                     doc,
@@ -269,65 +282,57 @@ impl State {
                     text::DELETE_ACCOUNT.get(),
                     move |doc| {
                         if let Some(state) = weak.upgrade() {
-                            state.close(doc);
-                            state.latest.save(doc, &state.link, |s| {
-                                s.accounts.retain(|account| account.id != id);
-                            });
+                            state.delete(doc, &id);
                         }
                     },
                 );
-            });
-        }
-        form.merge(doc, &self.draft(id.as_deref()));
-        *self.editor.borrow_mut() = Some(Editor {
-            id,
-            node,
-            form: Rc::new(RefCell::new(form)),
-            runtime,
-            login,
-            command: String::new(),
+            }) as form::Action
         });
-        self.show_login(doc);
-    }
-
-    /// Shows how to sign the open account in, once it is saved.
-    fn show_login(&self, doc: &mut Document) {
-        let mut held = self.editor.borrow_mut();
-        let Some(editor) = held.as_mut() else {
+        let state = Rc::clone(self);
+        let Some(dialog) = form::edit_dialog(
+            doc,
+            "account",
+            (id.as_deref(), text::ACCOUNT_NEW.get()),
+            card,
+            move |doc| state.save(doc),
+            delete,
+        ) else {
             return;
         };
-        let command = editor
-            .id
-            .as_deref()
-            .and_then(|id| login_command(&self.account(id)?.runtime, id))
-            .unwrap_or_default();
-        if editor.command == command {
-            return;
-        }
-        for child in doc.children(editor.login).to_vec() {
-            doc.remove(child);
-        }
-        if !command.is_empty() {
-            form::note(doc, editor.login, text::ACCOUNT_LOGIN_HINT.get());
-            form::command_line(doc, editor.login, "account-login", &command);
-        }
-        editor.command = command;
+        *self.editor.borrow_mut() = Some(Editor {
+            id,
+            dialog,
+            form: Rc::new(RefCell::new(form)),
+            runtime,
+        });
     }
 
-    fn save(&self, doc: &mut Document) {
+    fn delete(&self, doc: &mut Document, id: &str) {
+        if let Some(editor) = self.editor.borrow_mut().take() {
+            editor.dialog.close(doc);
+        }
+        self.latest.save(doc, &self.link, |s| {
+            s.accounts.retain(|account| account.id != id);
+        });
+    }
+
+    /// Sends what the dialog holds; false keeps it open.
+    fn save(&self, doc: &mut Document) -> bool {
         let Some((id, form)) = self
             .editor
             .borrow()
             .as_ref()
             .map(|editor| (editor.id.clone(), Rc::clone(&editor.form)))
         else {
-            return;
+            return true;
         };
         let base = self.draft(id.as_deref());
         let Some(next) = form.borrow_mut().submit(doc, &base) else {
-            return;
+            return false;
         };
-        let added = next.id.clone();
+        let added = id
+            .is_none()
+            .then(|| (next.runtime.clone(), next.id.clone()));
         self.latest.save(doc, &self.link, |s| {
             match s.accounts.iter_mut().find(|account| account.id == next.id) {
                 Some(account) => {
@@ -346,15 +351,11 @@ impl State {
                 }),
             }
         });
-        if id.is_none()
-            && let Some(editor) = self.editor.borrow_mut().as_mut()
-        {
-            editor.id = Some(added);
-            if let Some(row) = editor.form.borrow().row("account-id") {
-                form::show(doc, row.root, false);
-            }
+        *self.editor.borrow_mut() = None;
+        if let Some((runtime, id)) = added {
+            login_dialog(doc, &runtime, &id);
         }
-        self.show_login(doc);
+        true
     }
 }
 
@@ -369,13 +370,11 @@ impl Accounts {
         let list = element(doc, card, Tag::Div, "frm-list");
         let empty = form::note(doc, card, text::ACCOUNT_EMPTY.get());
         let bar = element(doc, card, Tag::Div, "frm-bar");
-        let host = element(doc, parent, Tag::Div, "frm-slot");
 
         let state = Rc::new(State {
             link: link.clone(),
             latest,
             runtimes: RefCell::default(),
-            host,
             editor: RefCell::default(),
         });
         let weak = Rc::downgrade(&state);
@@ -587,6 +586,7 @@ impl View for Accounts {
         if !changes.any(Changes::SETTINGS | Changes::STATUS) {
             return;
         }
+        form::drop_closed(doc, &self.state.editor, |editor| editor.dialog);
         let open = self
             .state
             .editor
@@ -599,13 +599,8 @@ impl View for Accounts {
             }
             if let Some(id) = id {
                 let draft = self.state.draft(Some(&id));
-                let mut form = form.borrow_mut();
-                form.merge(doc, &draft);
-                if changes.any(Changes::SETTINGS) {
-                    form.confirm_saved(doc);
-                }
+                form.borrow_mut().merge(doc, &draft);
             }
-            self.state.show_login(doc);
         }
     }
 }

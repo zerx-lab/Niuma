@@ -191,6 +191,136 @@ fn a_member_added_through_the_form_joins_the_list() {
     assert!(row.contains("Writer") && row.contains("Writes the docs"));
 }
 
+/// Chooses the option of a dropdown that starts with `label`, by typing it.
+/// The wait is for the dropdown to forget what was typed.
+fn choose(session: &mut Session<Niuma>, id: &str, label: &str) {
+    let select = node(session, id);
+    session.app().ui().focus(select);
+    run(session, &[&format!("type \"{label}\""), "wait 2000"]);
+}
+
+#[test]
+fn a_member_gets_its_own_runtime_and_model() {
+    let mut session = section("members");
+    click(&mut session, "member-edit-reviewer");
+    choose(&mut session, "member-runtime", "Codex");
+    fill(&mut session, "member-model", "gpt-5.2-codex");
+    click(&mut session, "member-save");
+
+    assert!(!shown(&mut session, "member-editor"));
+    let row = text_of(&mut session, "member-reviewer");
+    assert!(row.contains("Codex · gpt-5.2-codex"), "{row}");
+    reopen(&mut session, "members");
+    let row = text_of(&mut session, "member-reviewer");
+    assert!(row.contains("Codex · gpt-5.2-codex"), "{row}");
+}
+
+#[test]
+fn a_model_picked_with_enter_leaves_the_dialog_open() {
+    let mut session = section("members");
+    click(&mut session, "member-edit-engineer");
+    click(&mut session, "member-model");
+    run(
+        &mut session,
+        &["key Down", "key Down", "key Down", "key Enter", "wait 300"],
+    );
+
+    assert!(shown(&mut session, "member-editor"));
+    assert_eq!(value(&mut session, "member-model"), "haiku");
+}
+
+#[test]
+fn a_member_is_disabled_from_the_list() {
+    let mut session = section("members");
+    click(&mut session, "member-on-reviewer");
+    reopen(&mut session, "members");
+
+    let switch = node(&mut session, "member-on-reviewer");
+    let on = session.app().ui().attr(switch, "aria-checked");
+    assert_eq!(on.and_then(|on| on.text()).as_deref(), Some("false"));
+    assert!(!shown(&mut session, "member-editor"));
+}
+
+#[test]
+fn another_runtime_does_not_keep_the_model_of_the_one_before() {
+    let mut session = section("members");
+    click(&mut session, "member-edit-engineer");
+    assert_eq!(value(&mut session, "member-model"), "opus");
+    assert!(text_of(&mut session, "member-order-row-codex").contains("Codex"));
+
+    choose(&mut session, "member-runtime", "Codex");
+    assert_eq!(value(&mut session, "member-model"), "");
+    assert!(!shown(&mut session, "member-order-row-codex"));
+
+    choose(&mut session, "member-runtime", "Claude");
+    assert_eq!(value(&mut session, "member-model"), "opus");
+}
+
+#[test]
+fn a_runtime_is_added_edited_and_deleted_in_its_dialog() {
+    let mut session = section("runtimes");
+    click(&mut session, "runtime-add");
+    fill(&mut session, "runtime-id", "mine");
+    click(&mut session, "runtime-save");
+    // Its command is missing.
+    assert!(shown(&mut session, "runtime-command-error"));
+    fill(&mut session, "runtime-command", "my-agent");
+    click(&mut session, "runtime-save");
+    assert!(!shown(&mut session, "runtime-editor"));
+
+    click(&mut session, "runtime-edit-mine");
+    fill(&mut session, "runtime-name", "My agent");
+    click(&mut session, "runtime-save");
+    assert!(text_of(&mut session, "runtime-mine").contains("My agent"));
+
+    click(&mut session, "runtime-edit-mine");
+    run(&mut session, &["click \".mdl-lead button\"", "wait 300"]);
+    run(&mut session, &["key Enter", "wait 300"]);
+    assert!(!shown(&mut session, "runtime-editor"));
+    assert!(!shown(&mut session, "runtime-mine"));
+}
+
+#[test]
+fn a_new_account_goes_on_to_its_sign_in_command() {
+    let mut session = section("accounts");
+    click(&mut session, "account-add");
+    fill(&mut session, "account-id", "claude-work");
+    click(&mut session, "account-save");
+
+    assert!(!shown(&mut session, "account-editor"));
+    let command = "CLAUDE_CONFIG_DIR=~/.niuma/accounts/claude-work claude auth login";
+    assert_eq!(text_of(&mut session, "account-login"), command);
+    run(&mut session, &["key Escape", "wait 300"]);
+    assert!(!shown(&mut session, "account-login"));
+    assert!(shown(&mut session, "account-claude-work"));
+}
+
+#[test]
+fn the_sign_in_command_follows_the_accounts_runtime() {
+    let mut session = section("accounts");
+    click(&mut session, "account-edit-claude-main");
+    assert!(text_of(&mut session, "account-login").contains("claude auth login"));
+
+    choose(&mut session, "account-runtime", "Codex");
+    assert!(text_of(&mut session, "account-login").contains("codex login"));
+}
+
+#[test]
+fn an_mcp_server_is_renamed_in_its_dialog() {
+    let mut session = section("runtimes");
+    click(&mut session, "mcp-add");
+    fill(&mut session, "mcp-name", "docs");
+    fill(&mut session, "mcp-command", "npx");
+    click(&mut session, "mcp-save");
+    assert!(!shown(&mut session, "mcp-editor"));
+
+    click(&mut session, "mcp-edit-docs");
+    fill(&mut session, "mcp-name", "wiki");
+    click(&mut session, "mcp-save");
+    assert!(shown(&mut session, "mcp-wiki"));
+    assert!(!shown(&mut session, "mcp-docs"));
+}
+
 #[test]
 fn settings_that_arrive_leave_what_is_being_typed() {
     let mut session = section("general");

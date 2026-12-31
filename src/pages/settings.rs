@@ -86,7 +86,7 @@ impl Latest {
         self.0.borrow()
     }
 
-    fn hear(&self, settings: &Settings) {
+    pub fn hear(&self, settings: &Settings) {
         self.0.borrow_mut().clone_from(settings);
     }
 

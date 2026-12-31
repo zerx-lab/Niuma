@@ -556,8 +556,8 @@ pub const NO_HOSTS_HINT: Text = Text::new(
 pub const SECTION_GENERAL: Text = Text::new("通用", "General");
 pub const SECTION_MEMBERS: Text = Text::new("成员", "Members");
 pub const SECTION_MEMBERS_HINT: Text = Text::new(
-    "每个成员用哪个 runtime、模型和自主程度",
-    "The runtime, model and autonomy of each member",
+    "每个成员可以用不同的 runtime、模型和自主程度；停用后不接新任务",
+    "Each member can have its own runtime, model and autonomy; a disabled one takes no new tasks",
 );
 pub const SECTION_RUNTIMES: Text = Text::new("Runtime", "Runtimes");
 pub const SECTION_RUNTIMES_HINT: Text = Text::new(
@@ -573,7 +573,7 @@ pub const SECTION_REST_HINT: Text = Text::new(
     "No new tasks and no interruptions while resting",
 );
 pub const SECTION_NOTIFY: Text = Text::new("通知", "Notifications");
-pub const SECTION_NOTIFY_HINT: Text = Text::new("哪些事需要通知你", "What you get notified about");
+pub const SECTION_NOTIFY_HINT: Text = Text::new("只对这台电脑生效", "For this computer only");
 pub const SECTION_SAFETY: Text = Text::new("安全", "Safety");
 pub const SECTION_SAFETY_HINT: Text = Text::new(
     "agent 执行命令时的限制",
@@ -1031,8 +1031,21 @@ pub fn task_from_webhook(name: &str) -> String {
 pub const SAVE: Text = Text::new("保存", "Save");
 pub const SAVED: Text = Text::new("已保存", "Saved");
 pub const EDIT: Text = Text::new("编辑", "Edit");
+pub const ADD: Text = Text::new("添加", "Add");
 pub const DELETE: Text = Text::new("删除", "Delete");
 pub const CLOSE: Text = Text::new("关闭", "Close");
+pub const PICTURE: Text = Text::new("图片", "Picture");
+pub const ZOOM_IN: Text = Text::new("放大", "Zoom in");
+pub const ZOOM_OUT: Text = Text::new("缩小", "Zoom out");
+pub const ZOOM_FIT: Text = Text::new(
+    "在适应窗口和原始大小之间切换",
+    "Switch between fitted and actual size",
+);
+pub const ZOOM_FITTED: Text = Text::new("适应窗口", "Fitted");
+
+pub fn enlarge(name: &str) -> String {
+    say!("放大 {name}", "Enlarge {name}")
+}
 pub const COPY: Text = Text::new("复制", "Copy");
 pub const COPIED: Text = Text::new("已复制", "Copied");
 pub const AUTO: Text = Text::new("自动", "Auto");
@@ -1073,10 +1086,12 @@ pub const MODEL: Text = Text::new("模型", "Model");
 pub const MODEL_DEFAULT: Text = Text::new("默认模型", "Default model");
 pub const RUNTIME_DEFAULT: Text = Text::new("按默认顺序", "Default order");
 pub const RUNTIME_MISSING: Text = Text::new("选一个 runtime", "Pick a runtime");
-pub const RUNTIME_ORDER: Text = Text::new("Runtime 顺序", "Runtime order");
 pub const ORDER_FOLLOWS: Text =
     Text::new("没选，按默认顺序", "None picked; uses the default order");
-pub const ORDER_EMPTY: Text = Text::new("没选，按内置顺序", "None picked; uses the built-in order");
+pub const ORDER_EMPTY: Text = Text::new(
+    "没选，在已安装的里自动挑，有 Oh My Pi 时先用它",
+    "None picked; an installed one is used, Oh My Pi first",
+);
 pub const ORDER_GRIP_HINT: Text =
     Text::new("拖动，或按 ↑↓ 调整顺序", "Drag, or press ↑↓ to reorder");
 
@@ -1235,12 +1250,59 @@ pub const MEMBER_ABOUT_PLACEHOLDER: Text = Text::new(
 pub const MEMBER_PROFILE: Text = Text::new("工作说明", "Instructions");
 pub const MEMBER_PROFILE_HINT: Text = Text::new("每次运行都会带上", "Sent with every run");
 pub const MEMBER_PROFILE_LOADING: Text = Text::new("正在读取工作说明", "Loading instructions");
-pub const MEMBER_ENABLED: Text = Text::new("启用", "Enabled");
-pub const MEMBER_ENABLED_HINT: Text =
-    Text::new("停用后不接新任务", "A disabled member takes no new tasks");
+pub const MEMBER_RUNTIME: Text = Text::new("Runtime", "Runtime");
+pub const MEMBER_RUNTIME_HINT: Text = Text::new(
+    "项目指定了 runtime 时，先用项目的",
+    "A project's own runtimes go first",
+);
+pub const MEMBER_FALLBACK: Text = Text::new("备用 runtime", "Fallback runtimes");
+pub const MEMBER_FALLBACK_HINT: Text = Text::new(
+    "前面的用不了时按顺序换，用各自的默认模型",
+    "Tried in order when the ones before can't run, each with its default model",
+);
+pub const MEMBER_FALLBACK_NONE: Text = Text::new(
+    "没选，用不了时等它恢复",
+    "None; tasks wait until the runtime works again",
+);
 
-pub fn member_edit(name: &str) -> String {
-    say!("编辑「{name}」", "Edit \"{name}\"")
+/// What an empty model means; `usual` is the one set for the runtime.
+pub fn member_model_hint(runtime: &str, usual: Option<&str>) -> String {
+    match usual {
+        Some(model) => say!(
+            "留空用 {runtime} 的默认模型 {model}",
+            "Empty uses {runtime}'s default model, {model}"
+        ),
+        None => say!(
+            "留空用 {runtime} 的默认模型",
+            "Empty uses {runtime}'s default model"
+        ),
+    }
+}
+
+/// Said while a runtime's models are not known; `example` may be empty.
+pub fn member_model_unknown(runtime: &str, example: &str) -> String {
+    if example.is_empty() {
+        say!(
+            "还没读到 {runtime} 的模型列表，可以直接输入；留空用默认模型",
+            "{runtime}'s models aren't known yet; type one, or leave empty for its default"
+        )
+    } else {
+        say!(
+            "还没读到 {runtime} 的模型列表，可以直接输入，如 {example}；留空用默认模型",
+            "{runtime}'s models aren't known yet; type one, like {example}, or leave empty for its default"
+        )
+    }
+}
+
+pub fn runtime_turned_off(name: &str) -> String {
+    say!("{name} 已停用", "{name} is disabled")
+}
+
+pub fn runtime_absent(name: &str) -> String {
+    say!(
+        "没有机器装了 {name}",
+        "{name} is not installed on any machine"
+    )
 }
 
 pub fn level(level: niuma_core::Autonomy) -> &'static str {
@@ -1271,6 +1333,10 @@ pub const RUNTIME_DELETE_BODY: Text = Text::new(
 );
 pub const DELETE_RUNTIME: Text = Text::new("删除 runtime", "Delete runtime");
 pub const NO_MACHINE_HAS_IT: Text = Text::new("没有机器装了它", "Not installed on any machine");
+pub const RUNTIMES_ABSENT: Text = Text::new(
+    "还没安装，装好后会自动出现在上面；命令不在 PATH 里的，点开填启动命令",
+    "Not installed yet; they appear above once they are. Open one to set its command if it is not on PATH",
+);
 pub const OPTIONS: Text = Text::new("选项", "Options");
 pub const OPTIONS_HINT: Text = Text::new(
     "每行一个 名称=值，开会话时传给 runtime",
@@ -1330,6 +1396,12 @@ pub const ACCOUNT_ID: Text = Text::new("标识", "ID");
 pub const ACCOUNT_LABEL: Text = Text::new("备注", "Label");
 pub const ACCOUNT_LABEL_HINT: Text = Text::new("例如 工作账号", "e.g. Work account");
 pub const ACCOUNT_PRIORITY_HINT: Text = Text::new("数字大的先用", "Higher numbers are used first");
+pub const ACCOUNT_LOGIN: Text = Text::new("登录命令", "Sign-in command");
+
+pub fn account_login_title(id: &str) -> String {
+    say!("登录「{id}」", "Sign in \"{id}\"")
+}
+
 pub const ACCOUNT_LOGIN_HINT: Text = Text::new(
     "在要用这个账号的机器上运行，登录一次",
     "Run once on each machine that uses this account, to sign in",
@@ -1380,6 +1452,39 @@ pub const SECRET_DELETE_BODY: Text = Text::new(
 );
 pub const DELETE_SECRET: Text = Text::new("删除密钥", "Delete secret");
 
+pub const NOTIFY_SYSTEM: Text = Text::new("系统通知", "System notifications");
+pub const NOTIFY_ON: Text = Text::new("已开启", "On");
+pub const NOTIFY_OFF: Text = Text::new("未开启", "Off");
+pub const NOTIFY_NOT_ASKED: Text = Text::new(
+    "未开启。打开时系统会问你是否允许",
+    "Off. The system asks for your permission when you turn them on",
+);
+pub const NOTIFY_ASKING: Text = Text::new(
+    "等你在系统弹出的提示里选择“允许”",
+    "Choose Allow in the system's prompt",
+);
+pub const NOTIFY_DENIED: Text = Text::new("未开启，被系统拦截了", "Off, blocked by the system");
+pub const NOTIFY_UNAVAILABLE: Text = Text::new(
+    "不可用：直接运行的程序发不了系统通知，请打开打包好的 niuma.app",
+    "Unavailable: the system takes notifications only from the bundled app. Open niuma.app",
+);
+pub const NOTIFY_BLOCKED: Text =
+    Text::new("系统不允许 Niuma 发通知", "Niuma isn't allowed to notify");
+pub const NOTIFY_BLOCKED_HINT: Text = Text::new(
+    "在系统设置里允许后，回来打开上面的开关",
+    "Allow it in System Settings, then turn the switch above on",
+);
+pub const NOTIFY_OPEN_SETTINGS: Text = Text::new("打开系统设置", "Open System Settings");
+pub const NOTIFY_TEST: Text = Text::new("测试通知", "Test notification");
+pub const NOTIFY_TEST_HINT: Text = Text::new(
+    "没看到的话，检查系统设置里的通知样式和专注模式",
+    "If none shows, check the alert style and Focus in System Settings",
+);
+pub const NOTIFY_TEST_SEND: Text = Text::new("发送测试通知", "Send a test");
+pub const NOTIFY_TEST_TITLE: Text = Text::new("Niuma 测试通知", "Niuma test notification");
+pub const NOTIFY_TEST_BODY: Text = Text::new("系统通知可以正常显示", "System notifications work");
+pub const NOTIFY_KINDS: Text = Text::new("通知内容", "What to notify about");
+pub const NOTIFY_KINDS_HINT: Text = Text::new("所有电脑共用", "Shared by all your computers");
 pub const NOTIFY_DECISIONS: Text = Text::new("有事等你决定", "A decision is waiting for you");
 pub const NOTIFY_RESULTS: Text =
     Text::new("你交代的任务有结果", "A task you asked for has a result");
@@ -1494,6 +1599,10 @@ pub fn order_drop(name: &str) -> String {
 
 pub fn order_grip(name: &str) -> String {
     say!("调整 {name} 的顺序", "Reorder {name}")
+}
+
+pub fn edit_title(name: &str) -> String {
+    say!("编辑「{name}」", "Edit \"{name}\"")
 }
 
 pub fn delete_title(name: &str) -> String {

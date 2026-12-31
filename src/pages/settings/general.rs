@@ -55,15 +55,10 @@ pub(super) fn models(status: &Status, runtime: Option<&str>) -> Vec<String> {
     models
 }
 
-/// Every runtime the machines know, `(id, name)`, after the choice of none.
+/// The installed runtimes, `(id, name)`, after the choice of none.
 pub(super) fn runtime_options(status: &Status, none: &str) -> Vec<(String, String)> {
     std::iter::once((String::new(), none.to_owned()))
-        .chain(
-            status
-                .runtimes
-                .iter()
-                .map(|r| (r.id.clone(), r.name.clone())),
-        )
+        .chain(crate::agent::offered(&status.runtimes, &[]))
         .collect()
 }
 
@@ -136,7 +131,12 @@ fn model_choice(
         (&format!("{id}-runtime"), label, ""),
         move |s| get(s).runtime.clone().unwrap_or_default(),
         move |s, value| {
-            set(s).runtime = filled(value);
+            let (choice, runtime) = (set(s), filled(value));
+            // A thinking level belongs to its runtime.
+            if choice.runtime != runtime {
+                choice.effort = None;
+            }
+            choice.runtime = runtime;
             Ok(())
         },
     );

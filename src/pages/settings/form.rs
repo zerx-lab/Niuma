@@ -14,12 +14,13 @@ use brayer::{
     kit::{
         Button, CheckAction, Checkbox, CheckboxHandle, Combo, ComboHandle, Dialog, DialogHandle,
         DialogSize, FieldHandle, IconButton, Segmented, SegmentedHandle, Select, SelectOption,
-        Switch, SwitchAction, SwitchHandle, TextArea, TextAreaHandle, TextField, toast,
+        Side, Switch, SwitchAction, SwitchHandle, TextArea, TextAreaHandle, TextField, toast,
     },
-    ui::{Document, EventKind, Key, NodeId, Tag},
+    ui::{Document, EventKind, Key, NodeId, ScrollBlock, Tag},
 };
 
 use crate::{
+    pages::automation::open_form,
     text,
     ui::{Keyed, element, text_element},
 };
@@ -451,18 +452,22 @@ impl<T: Clone> Form<T> {
     /// `base` with the fields written into it, or each wrong field's error.
     pub fn submit(&mut self, doc: &mut Document, base: &T) -> Option<T> {
         let mut next = base.clone();
-        let mut valid = true;
+        let mut wrong = None;
         for binding in &self.bindings {
             let value = binding.field.control.value(doc);
             match (binding.put)(&mut next, &value) {
                 Ok(()) => binding.field.row.error(doc, None),
                 Err(message) => {
                     binding.field.row.error(doc, Some(&message));
-                    valid = false;
+                    wrong.get_or_insert(binding.field.row.root);
                 }
             }
         }
-        if !valid {
+        if let Some(row) = wrong {
+            // The first wrong field may be scrolled away, in a dialog above all.
+            doc.after_layout(row, move |doc| {
+                doc.scroll_into_view(row, ScrollBlock::Nearest);
+            });
             self.status(doc, Some(text::FORM_INVALID.get()));
             return None;
         }
@@ -630,6 +635,55 @@ pub fn command_line(doc: &mut Document, parent: NodeId, id: &str, command: &str)
     line
 }
 
+/// The element the fields of a dialog go into, before the dialog is open.
+pub fn dialog_fields(doc: &mut Document, id: &str) -> NodeId {
+    let fields = doc.create(Tag::Div);
+    doc.add_class(fields, "form");
+    doc.add_class(fields, "frm-dialog");
+    doc.set_attr(fields, "id", id.to_owned());
+    fields
+}
+
+/// What a button does.
+pub type Action = Box<dyn Fn(&mut Document)>;
+
+/// Opens `fields` in the dialog that edits the item `name`, or adds one under
+/// the title `new`. `submit` saves and says whether the dialog closes; its
+/// button is `#<prefix>-save`. An item that can go has `delete`.
+pub fn edit_dialog(
+    doc: &mut Document,
+    prefix: &str,
+    (name, new): (Option<&str>, &str),
+    fields: NodeId,
+    submit: impl Fn(&mut Document) -> bool + 'static,
+    delete: Option<Action>,
+) -> Option<DialogHandle> {
+    let (title, verb) = match name {
+        Some(name) => (text::edit_title(name), text::SAVE.get()),
+        None => (new.to_owned(), text::ADD.get()),
+    };
+    let mut dialog = Dialog::new(title);
+    if let Some(delete) = delete {
+        dialog = dialog.button(text::DELETE.get(), Side::Lead, delete);
+    }
+    let dialog = open_form(doc, dialog, verb, fields, submit)?;
+    if let Some(primary) = dialog.primary {
+        doc.set_attr(primary, "id", format!("{prefix}-save"));
+    }
+    Some(dialog)
+}
+
+/// Drops the editor in `slot` once its dialog, which the owner may dismiss at
+/// any time, is closed.
+pub fn drop_closed<E>(
+    doc: &Document,
+    slot: &RefCell<Option<E>>,
+    dialog: impl Fn(&E) -> DialogHandle,
+) {
+    slot.borrow_mut()
+        .take_if(|editor| !dialog(editor).is_open(doc));
+}
+
 /// Asks before something that cannot be undone; the button names it.
 pub fn confirm(
     doc: &mut Document,
@@ -675,13 +729,14 @@ pub struct ItemRow {
 }
 
 /// The row of a list's item: its name, a line about it, its switch and the
-/// button that opens it. Its ids start with `prefix`.
+/// button that opens it, as a click on the words does. Its ids start with
+/// `prefix`.
 pub fn item_row(
     doc: &mut Document,
     prefix: &str,
     item: &Item,
     enable: impl Fn(&mut Document, bool) + 'static,
-    edit: impl Fn(&mut Document) + 'static,
+    edit: impl Fn(&mut Document) + Clone + 'static,
 ) -> (NodeId, ItemRow) {
     let row = doc.create(Tag::Div);
     doc.add_class(row, "frm-line");
@@ -696,6 +751,8 @@ pub fn item_row(
         &text::enable(&item.name),
         enable,
     );
+    let click = edit.clone();
+    doc.on(words, EventKind::Click, move |doc, _| click(doc));
     button(
         doc,
         row,

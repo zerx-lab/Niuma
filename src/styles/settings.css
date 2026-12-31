@@ -53,7 +53,6 @@
 	}
 }
 
-.frm-slot:empty,
 .frm-login:empty {
 	display: none;
 }
@@ -132,6 +131,13 @@
 	font-size: 12px;
 }
 
+.frm-absent:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+}
+
 .frm-switch {
 	display: flex;
 	align-items: center;
@@ -151,12 +157,6 @@
 	& > :not([hidden]) ~ :not([hidden]) {
 		border-top: 1px solid var(--l1);
 	}
-}
-
-.frm-editor {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
 }
 
 /* lists of members, runtimes, accounts and secrets */
@@ -184,23 +184,24 @@
 	min-width: 0;
 }
 
-.frm-item {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	width: 100%;
-	padding: 8px 12px;
-	text-align: left;
-
-	&:hover {
-		background: var(--fill-2);
+/* A form in a dialog: labels over their fields, like the other dialogs. */
+.frm-dialog {
+	.frm-row:not([hidden]) {
+		flex-direction: column;
+		gap: 6px;
+		padding: 0;
 	}
-}
 
-.frm-item-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
+	.frm-label {
+		width: auto;
+		font-size: 12px;
+		line-height: normal;
+	}
+
+	.frm-command,
+	.frm-text:not([hidden]) {
+		padding: 0;
+	}
 }
 
 .frm-item-name {
