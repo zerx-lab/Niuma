@@ -9,7 +9,7 @@ pub mod workspace;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::Duration,
@@ -410,6 +410,21 @@ enum Turned {
     Interrupted(Signal),
 }
 
+/// The folder in Niuma's own that holds the temporary files of the runs, on
+/// disk: `/tmp` is memory on many Linux systems, and nobody empties it.
+pub(crate) const TEMPORARY: &str = "tmp";
+
+/// Removes temporary files. What cannot be removed waits for the next start.
+pub(crate) async fn remove_temporary(folder: PathBuf) {
+    let removed = tokio::task::spawn_blocking(move || match fs::remove_dir_all(&folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            tracing::warn!("cannot remove {}: {error}", folder.display());
+        }
+        _ => {}
+    });
+    let _ = removed.await;
+}
+
 /// The state of one run.
 struct Run {
     ctx: Arc<Ctx>,
@@ -463,6 +478,7 @@ impl Run {
 
     async fn run(mut self) {
         let (end, workspace) = self.execute().await;
+        remove_temporary(self.temporary()).await;
         self.conclude(end, workspace.as_ref()).await;
     }
 
@@ -1106,9 +1122,16 @@ impl Run {
         order
     }
 
+    fn temporary(&self) -> PathBuf {
+        self.ctx.home.path(TEMPORARY).join(&self.task.meta.id)
+    }
+
     /// The environment of the agent's process.
     fn env(&self, account: &AccountId, policy: &Policy) -> Result<Vec<(String, String)>> {
         let path = catalog::service_path().to_string_lossy().into_owned();
+        let temporary = self.temporary();
+        fs::create_dir_all(&temporary)
+            .with_context(|| format!("cannot create {}", temporary.display()))?;
         let mut env = vec![
             ("PATH".to_owned(), path),
             (
@@ -1116,6 +1139,10 @@ impl Run {
                 serde_json::to_string(policy).context("cannot write the policy")?,
             ),
             ("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()),
+            (
+                "TMPDIR".to_owned(),
+                temporary.to_string_lossy().into_owned(),
+            ),
         ];
         env.extend(self.ctx.accounts.env(&self.ctx, account)?);
         env.extend(self.build.iter().cloned());
@@ -1244,6 +1271,10 @@ mod tests {
         prompts: Mutex<Vec<String>>,
         /// The account of each session opened.
         opened: Mutex<Vec<String>>,
+        /// The models and thinking levels a session was switched to.
+        switched: Mutex<Vec<(Option<String>, Option<String>)>>,
+        /// A file the last session left in its `TMPDIR`.
+        left: Mutex<PathBuf>,
         hung: Notify,
         stall: Option<Duration>,
     }
@@ -1262,6 +1293,10 @@ mod tests {
         ) -> BoxFuture<'a, Result<Box<dyn Conversation>>> {
             let mut opened = lock(&self.0.opened);
             opened.push(opening.account.id);
+            let temporary = opening.env.iter().find(|(key, _)| key == "TMPDIR");
+            let left = Path::new(&temporary.expect("a TMPDIR").1).join("left");
+            fs::write(&left, "x").expect("the folder is there");
+            *lock(&self.0.left) = left;
             let run = opening
                 .mcp_servers
                 .into_iter()
@@ -1452,6 +1487,8 @@ mod tests {
             turns: Mutex::new(turns.into()),
             prompts: Mutex::default(),
             opened: Mutex::default(),
+            switched: Mutex::default(),
+            left: Mutex::default(),
             hung: Notify::new(),
             stall: None,
         });
@@ -1500,6 +1537,15 @@ mod tests {
                 .iter()
                 .any(|event| event.kind == EventKind::Result && event.text == "did it")
         );
+    }
+
+    #[tokio::test]
+    async fn temporary_files_go_with_the_run() {
+        let (fixture, _) = run(vec![vec![done("did it")]]).await;
+
+        let left = lock(&fixture.script.left).clone();
+        assert!(left.starts_with(fixture.ctx.home.path(TEMPORARY)));
+        assert!(!left.parent().unwrap().exists());
     }
 
     #[tokio::test]

@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::home::{Home, niumad_path};
 
 const PROGRAMS: [&str; 6] = ["git", "gh", "cargo", "npm", "bun", "pnpm"];
+/// Those that start builds and tests.
+const BUILDERS: [&str; 4] = ["cargo", "npm", "bun", "pnpm"];
 /// A file that marks a folder of shims, so that the real program is not looked
 /// for in one.
 const MARKER: &str = ".niuma-shims";
@@ -133,7 +135,19 @@ fn run(args: &[OsString]) -> u8 {
             return REFUSED;
         }
     }
+    if BUILDERS.iter().any(|builder| program == builder) {
+        offer_memory();
+    }
     hand_over(&real, rest)
+}
+
+/// Has the kernel kill what this process starts before an agent or the daemon
+/// when memory runs out.
+fn offer_memory() {
+    if cfg!(target_os = "linux") {
+        // Without it the largest process goes, which is most often a build too.
+        let _ = fs::write("/proc/self/oom_score_adj", "500");
+    }
 }
 
 #[cfg(unix)]

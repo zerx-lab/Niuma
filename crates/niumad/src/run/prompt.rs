@@ -328,6 +328,14 @@ fn budget(facts: &Facts) -> String {
         }
         out.push('.');
     }
+    if cfg!(target_os = "linux") {
+        out.push_str(
+            " Memory is limited: a compiler, linker or test killed by signal 9 ran out of it, so \
+             run it again with fewer jobs instead of looking for a bug. Put temporary files and \
+             build outputs in `$TMPDIR` or your working directory, never in `/tmp`, which may be \
+             memory; `$TMPDIR` is emptied after the run.",
+        );
+    }
     out
 }
 

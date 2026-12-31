@@ -13,7 +13,7 @@ use niuma_hub::Hub;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
 use super::joined;
-use crate::{ctx::Ctx, home::Home, queue};
+use crate::{ctx::Ctx, home::Home, memory::Guard, queue, run};
 
 const LOCK: &str = "niumad.lock";
 const LOG_PREFIX: &str = "niumad-";
@@ -30,6 +30,11 @@ pub(super) async fn run(home: Home) -> Result<()> {
     logging(&home)?;
     keep_awake();
     tracing::info!(host = %local.host, primary = local.primary, "niumad starts");
+    if let Some(guard) = Guard::new() {
+        tokio::spawn(guard.run());
+    }
+    // Runs that were killed left theirs.
+    run::remove_temporary(home.path(run::TEMPORARY)).await;
     let hub = Hub::new(&local.hub, Some(local.token.clone()));
     let ctx = Ctx::open(home, local, hub).await?;
     queue::run_loop(ctx).await

@@ -17,7 +17,7 @@ use jiff::{SignedDuration, Timestamp};
 use niuma_core::{HostLoad, ResourceSettings, Settings, store::Store};
 use sysinfo::{DiskRefreshKind, Disks, MINIMUM_CPU_UPDATE_INTERVAL, System};
 
-use crate::{ctx::Ctx, home::Home};
+use crate::{ctx::Ctx, home::Home, memory};
 
 /// A reading is good for this long, so that one pass sees one load.
 const SAMPLE_FOR: Duration = Duration::from_secs(2);
@@ -29,6 +29,8 @@ const OWNER_MAX_LOAD: f64 = 4.0;
 const SETTLE: Duration = Duration::from_secs(15 * 60);
 /// Memory set aside for such a run.
 const SETTLE_RESERVE_GB: f64 = 4.0;
+/// Memory one build job may take: a compiler on a large crate, or a linker.
+const JOB_GB: f64 = 1.5;
 const CLEAN_EVERY: SignedDuration = SignedDuration::from_mins(30);
 /// A closed task's workspace stays this long.
 const KEEP_CLOSED: SignedDuration = SignedDuration::from_hours(24);
@@ -132,16 +134,22 @@ impl Governor {
         load.cpu < settings.resources.heavy_max_load && load.mem_free_pct > 25.0 && running < 2
     }
 
-    /// The CPU budget of a run that starts now, as the variables its builds
+    /// The build jobs of a run that starts now, as the variables its builds
     /// read. Call it once for each start.
     pub fn build_env(&self, running: usize, heavy: bool) -> Vec<(String, String)> {
-        let load = self.sample();
+        let sample = self.measure();
         {
             let mut state = self.lock();
             state.starts.retain(|at| at.elapsed() < SETTLE);
             state.starts.push(Instant::now());
         }
-        let jobs = jobs(&load, running, heavy);
+        // As for `settling`: elsewhere a build that is too large swaps.
+        let fit = if cfg!(target_os = "linux") {
+            jobs_in_memory(&sample)
+        } else {
+            usize::MAX
+        };
+        let jobs = jobs(&sample.load, running, heavy, fit);
         let flags = format!("-j{jobs}");
         let count = jobs.to_string();
         [
@@ -373,14 +381,21 @@ fn slots_for(
 }
 
 /// Build jobs of one run: a share of the idle cores, all of them for a heavy
-/// one.
-fn jobs(load: &HostLoad, running: usize, heavy: bool) -> usize {
+/// one, and of the `fit` jobs there is memory for.
+fn jobs(load: &HostLoad, running: usize, heavy: bool, fit: usize) -> usize {
     let idle = ((f64::from(load.cores) * (1.0 - load.cpu.min(0.95))) as usize).max(1);
-    if heavy {
-        idle.max(2)
-    } else {
-        (idle / running.max(1)).max(1)
+    let running = running.max(1);
+    let cores = if heavy { idle.max(2) } else { idle / running };
+    cores.min(fit / running).max(1)
+}
+
+/// The build jobs that fit into the memory the service may still take.
+fn jobs_in_memory(sample: &Sample) -> usize {
+    if sample.mem_total_gb <= 0.0 {
+        return usize::MAX;
     }
+    let spare = (sample.load.mem_free_pct - memory::KEEP as f64).max(0.0);
+    (sample.mem_total_gb * spare / 100.0 / JOB_GB) as usize
 }
 
 /// Removes the workspace of the closed task `task` on this machine. False when
@@ -656,6 +671,27 @@ mod tests {
         assert_eq!(slots(full, None, 0, 0), 1);
         let busy = with(|s| s.load.cpu = 0.8);
         assert_eq!(slots(busy, None, 4, 0), 2);
+    }
+
+    #[test]
+    fn build_jobs_fit_the_memory_as_well_as_the_cores() {
+        // zero-pc, whose memory ran out: many cores, 42% of 33 GB free.
+        let many_cores = with(|s| {
+            s.load.cores = 32;
+            s.load.cpu = 0.0;
+            s.load.mem_free_pct = 42.0;
+            s.mem_total_gb = 33.0;
+        });
+        let fit = jobs_in_memory(&many_cores);
+        assert_eq!(jobs(&many_cores.load, 1, false, fit), 5);
+        assert_eq!(jobs(&many_cores.load, 2, false, fit), 2);
+        assert_eq!(jobs(&many_cores.load, 1, true, fit), 5);
+
+        // With enough memory the cores decide, and one job always runs.
+        let large = with(|s| s.mem_total_gb = 1024.0);
+        assert_eq!(jobs(&large.load, 2, false, jobs_in_memory(&large)), 5);
+        let full = with(|s| s.load.mem_free_pct = 5.0);
+        assert_eq!(jobs(&full.load, 1, false, jobs_in_memory(&full)), 1);
     }
 
     /// `git` in `folder`, apart from the settings of whoever runs the test.

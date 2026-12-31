@@ -387,6 +387,8 @@ Environment={path}
 {home}Restart=always
 RestartSec=10
 TimeoutStopSec=60
+# At the memory limit one build is killed, not the daemon with all its runs.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
