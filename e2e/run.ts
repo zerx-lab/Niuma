@@ -394,6 +394,66 @@ const scenarios: [string, () => Promise<void>][] = [
     await inState("平常的活", "done");
     await until("the digest", async () => (await feed("demo")).some((e) => e.kind === "digest"));
   }],
+  ["a guest follows, talks to and continues tasks over MCP, but never as the owner", async () => {
+    const added = await cli("main-mac", "guest", "add", "codex", "--allow", "steps,talk,answer");
+    const token = added.match(/nmg_[0-9a-f]{64}/)?.[0];
+    check(token, `the token is shown: ${added}`);
+    const use = async (name: string, args: Json = {}): Promise<Json> => {
+      const response = await fetch(`${hub}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const { result, error } = await response.json() as Json;
+      check(result && !result.isError, `${name}: ${JSON.stringify(error ?? result)}`);
+      return JSON.parse(result.content[0].text);
+    };
+
+    // Finished work: its result, and what the run did.
+    const { tasks: [old] } = await use("list_tasks", { query: "用 v2 做", state: "done" });
+    check((await use("get_task", { task: old.id })).summary === "v2 做完了", "the result is there");
+    const brief = await use("get_steps", { task: old.id });
+    check(brief.entries.some((e: Json) => e.text === "好了") && !brief.entries.some((e: Json) => e.type === "prompt"), "steps in short");
+    const full = await use("get_steps", { task: old.id, detail: true });
+    check(full.entries.some((e: Json) => e.type === "prompt"), "steps in detail");
+    check((await use("get_steps", { task: old.id, after: full.next })).entries.length === 0, "nothing follows the last one");
+
+    // New work waits for the owner.
+    const made = await use("create_task", { title: "外部提的活", project: "demo" });
+    check(made.state === "done" && made.ref, `the task is made in the call: ${JSON.stringify(made)}`);
+    check((await use("get_task", { task: made.ref })).state === "proposed", "it waits for approval");
+    await act({ op: "approve_task", id: made.ref });
+    await inState("外部提的活", "done");
+
+    // A card: the answer continues the task and opens no gate.
+    await task("外部来回答", { runtime: "asks" });
+    const blocked = await inState("外部来回答", "blocked");
+    const { card, next } = await use("get_task", { task: blocked.id });
+    check(card?.open && next.includes("answer_decision"), `it says how to go on: ${next}`);
+    check((await use("answer_decision", { card: card.id, answer: "A" })).state === "done", "the answer is taken");
+    await inState("外部来回答", "done");
+    const closed = await use("get_decision", { card: card.id });
+    check(closed.answered_by === "guest", `the answer is the guest's: ${closed.answered_by}`);
+
+    // A wait: words end it.
+    const due = new Date(Date.now() + 3_600_000).toISOString();
+    const parked = finish({ status: "waiting", summary: "等人", wait: { reason: "time", on: "一小时后", until: due } });
+    writeFileSync(join(base, "agents", "waits.json"), JSON.stringify([[parked], [done("提前接着做完了")]]));
+    await task("外部来催", { runtime: "waits" });
+    const waiting = await inState("外部来催", "waiting");
+    check((await use("message_task", { task: waiting.id, text: "现在就可以继续" })).state === "done", "the words are taken");
+    check((await inState("外部来催", "done")).summary === "提前接着做完了", "it went on at once");
+
+    // The brain's script tries to create a task, which a question may not.
+    const chat = async () => (await use("list_tasks", { query: "聊天派的活" })).tasks.length;
+    const count = await chat();
+    const asked = await use("ask_team", { question: "现在在做什么？" });
+    await until("the question is settled", async () => (await use("get_request", { request: asked.request })).state !== "queued");
+    check((await chat()) === count, "a question creates nothing");
+
+    await cli("main-mac", "guest", "remove", "codex");
+    check(await use("get_status").then(() => false, () => true), "a removed guest is out");
+  }],
   ["a killed daemon picks its task up again", async () => {
     await task("中途被杀", { runtime: "slow" });
     await inState("中途被杀", "active");
