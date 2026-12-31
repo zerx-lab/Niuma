@@ -91,6 +91,7 @@ app 也有现成的安装包，在 [Releases](https://github.com/zerx-lab/Niuma/
 | 接收 GitHub 事件 | `niumad project add 我的项目 --repo owner/repo`<br>`niumad webhook setup owner/repo` |
 | 再加一台机器 | `niumad join https://niuma.<你的账号>.workers.dev` |
 | 在其他设备上登录 app | `niumad login` 生成一次性验证码 |
+| 用邮件收验证码 | `niumad cloud deploy --mail-from niuma@<你的域名>`，域名要在 Cloudflare 开启 Email Routing，登录邮箱要是已验证的目标地址；也可以用 `--smtp` |
 | 更新 niumad | 在 app 的“机器”页点“更新”，或在那台机器上运行 `niumad update` |
 | 更新 Worker | 主机更新后自动部署；失败时“机器”页会说明原因，在主机上运行 `niumad cloud deploy` |
 | 让其他 agent 通过 MCP 查看和沟通任务 | `niumad guest add codex --allow steps,talk`，按输出的地址和 token 配置，见[外部 agent](docs/architecture.md#guests) |

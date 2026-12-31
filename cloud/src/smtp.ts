@@ -23,6 +23,23 @@ function base64(text: string): string {
 /** The address in `Name <a@b>`. */
 const address = (value: string) => value.match(/<([^>]+)>/)?.[1] ?? value.trim();
 
+/** One UTF-8 text mail, headers and body. */
+export function mimeMessage(from: string, to: string, subject: string, text: string): string {
+  return [
+    `From: ${from}`,
+    `To: ${to}`,
+    `Subject: =?UTF-8?B?${base64(subject)}?=`,
+    `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: <${crypto.randomUUID()}@${address(from).split("@")[1] ?? "niuma"}>`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    // Base64 lines never start with a dot, so SMTP needs no stuffing.
+    ...(base64(text).match(/.{1,76}/g) ?? []),
+  ].join("\r\n");
+}
+
 class Connection {
   private buffer = "";
   private readonly decoder = new TextDecoder();
@@ -115,20 +132,7 @@ export async function sendMail(config: SmtpConfig, to: string, subject: string, 
     await connection.command(`MAIL FROM:<${address(from)}>`, 250);
     await connection.command(`RCPT TO:<${address(to)}>`, 250);
     await connection.command("DATA", 354);
-    const message = [
-      `From: ${from}`,
-      `To: ${to}`,
-      `Subject: =?UTF-8?B?${base64(subject)}?=`,
-      `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
-      `Message-ID: <${crypto.randomUUID()}@${address(from).split("@")[1] ?? "niuma"}>`,
-      "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=utf-8",
-      "Content-Transfer-Encoding: base64",
-      "",
-      // Base64 lines never start with a dot, so nothing needs stuffing.
-      ...(base64(text).match(/.{1,76}/g) ?? []),
-    ];
-    await connection.command(`${message.join("\r\n")}\r\n.`, 250);
+    await connection.command(`${mimeMessage(from, to, subject, text)}\r\n.`, 250);
     await connection.send("QUIT").catch(() => {});
   } finally {
     clearTimeout(timer);

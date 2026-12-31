@@ -3,8 +3,10 @@
 # Secrets (`wrangler secret put <NAME>` when deployed, `.dev.vars` beside this file for `wrangler dev`):
 #   HUB_TOKEN        the machines' credential; secrets are sealed with it
 #   HUB_OWNER_EMAIL  who may sign in (comma separated)
-#   HUB_SMTP         optional JSON {"host", "port", "secure", "user", "pass", "from"}; without it sign-in codes come from
-#                    `niumad login`
+#   HUB_SMTP         optional JSON {"host", "port", "secure", "user", "pass", "from"}
+#   HUB_MAIL_FROM    instead of SMTP: the sender, an address on a domain of the account with Email Routing on. Each
+#                    HUB_OWNER_EMAIL must be a verified destination address there.
+# With neither, sign-in codes come from `niumad login`.
 name = "niuma"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
@@ -13,6 +15,9 @@ workers_dev = true
 [[durable_objects.bindings]]
 name = "HUB"
 class_name = "Hub"
+
+[[send_email]]
+name = "EMAIL"
 
 [[migrations]]
 tag = "v1"

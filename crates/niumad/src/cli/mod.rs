@@ -128,6 +128,9 @@ struct InitArgs {
     /// 发验证码邮件的 SMTP 配置（JSON）
     #[arg(long, conflicts_with = "url")]
     smtp: Option<String>,
+    /// 不用 SMTP，由 Cloudflare 发验证码邮件：发件地址，域名要开启 Email Routing，登录邮箱要是已验证的目标地址
+    #[arg(long, conflicts_with_all = ["url", "smtp"])]
+    mail_from: Option<String>,
 }
 
 #[derive(Subcommand, Debug, PartialEq)]
@@ -140,6 +143,9 @@ enum CloudCommand {
         /// 发验证码邮件的 SMTP 配置（JSON）
         #[arg(long)]
         smtp: Option<String>,
+        /// 不用 SMTP，由 Cloudflare 发验证码邮件：发件地址，域名要开启 Email Routing，登录邮箱要是已验证的目标地址
+        #[arg(long, conflicts_with = "smtp")]
+        mail_from: Option<String>,
         /// 换一个新的 HUB_TOKEN（其他机器要重新加入，app 里存的密钥要重新填）
         #[arg(long)]
         rotate_token: bool,
@@ -371,6 +377,7 @@ async fn execute(command: Command) -> Result<ExitCode> {
                 CloudCommand::Deploy {
                     email,
                     smtp,
+                    mail_from,
                     rotate_token,
                     #[cfg(debug_assertions)]
                     local,
@@ -387,6 +394,7 @@ async fn execute(command: Command) -> Result<ExitCode> {
             let options = cloud::Deploy {
                 email,
                 smtp,
+                mail_from,
                 rotate_token,
             };
             cloud::deploy(&home, &options).await?;

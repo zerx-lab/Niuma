@@ -1,8 +1,10 @@
 // Niuma's coordination plane, in the owner's own Cloudflare account (free plan): one Durable Object with SQLite holds the
 // files, the feed, the inbox, webhook deliveries, status, media and logins. Machines only call out to it.
+import { EmailMessage } from "cloudflare:email";
 import { DurableObject } from "cloudflare:workers";
 import { Core, type SocketTag } from "./core";
-import { sendMail, type SmtpConfig } from "./smtp";
+import type { Mailer } from "./auth";
+import { mimeMessage, sendMail, type SmtpConfig } from "./smtp";
 
 interface Env {
   HUB: DurableObjectNamespace<Hub>;
@@ -10,6 +12,10 @@ interface Env {
   HUB_OWNER_EMAIL?: string;
   /** JSON: `{host, port, secure, starttls, user, pass, from}`. */
   HUB_SMTP?: string;
+  /** Cloudflare Email Routing; sends only to the account's verified addresses. */
+  EMAIL?: SendEmail;
+  /** An address on a domain with Email Routing on. */
+  HUB_MAIL_FROM?: string;
 }
 
 const DAY = 86_400_000;
@@ -25,17 +31,21 @@ export default {
   },
 };
 
-function mailer(env: Env) {
-  if (!env.HUB_SMTP) return null;
-  let config: SmtpConfig;
-  try {
-    config = JSON.parse(env.HUB_SMTP) as SmtpConfig;
-  } catch {
-    console.error("HUB_SMTP is not JSON; sign-in codes come from `niumad login`");
-    return null;
+/** SMTP when it is set up, else Cloudflare's own mail, else none. */
+function mailer(env: Env): Mailer | null {
+  if (env.HUB_SMTP) {
+    try {
+      const config = JSON.parse(env.HUB_SMTP) as SmtpConfig;
+      if (config.host) return (to, subject, text) => sendMail(config, to, subject, text);
+    } catch {
+      console.error("HUB_SMTP is not JSON");
+    }
   }
-  if (!config.host) return null;
-  return (to: string, subject: string, text: string) => sendMail(config, to, subject, text);
+  const { EMAIL: email, HUB_MAIL_FROM: from } = env;
+  if (!email || !from) return null;
+  return async (to, subject, text) => {
+    await email.send(new EmailMessage(from, to, mimeMessage(`Niuma <${from}>`, to, subject, text)));
+  };
 }
 
 export class Hub extends DurableObject<Env> {

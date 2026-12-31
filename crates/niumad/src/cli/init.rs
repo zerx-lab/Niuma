@@ -46,6 +46,7 @@ pub(super) async fn init(args: &InitArgs) -> Result<()> {
         let options = cloud::Deploy {
             email: args.email.clone(),
             smtp: args.smtp.clone(),
+            mail_from: args.mail_from.clone(),
             rotate_token: false,
         };
         cloud::deploy(&home, &options).await

@@ -224,6 +224,8 @@ pub(super) struct Deploy {
     pub email: Option<String>,
     /// The JSON of the `HUB_SMTP` secret.
     pub smtp: Option<String>,
+    /// The sender for Cloudflare's own mail, instead of SMTP.
+    pub mail_from: Option<String>,
     /// Replace `HUB_TOKEN` even when one exists.
     pub rotate_token: bool,
 }
@@ -234,6 +236,12 @@ pub(super) async fn deploy(home: &Home, options: &Deploy) -> Result<Local> {
     if let Some(smtp) = &options.smtp {
         let config: Value = serde_json::from_str(smtp).context("--smtp 要是一段 JSON")?;
         ensure!(config["host"].is_string(), "--smtp 的 JSON 里要有 \"host\"");
+    }
+    if let Some(from) = &options.mail_from {
+        ensure!(
+            from.contains('@') && !from.contains(['<', '>', ' ']),
+            "--mail-from 要是一个邮箱地址，例如 niuma@example.com"
+        );
     }
     let existing = Local::load(home)?;
     // Asked before the slow steps; a second deploy keeps the one it has.
@@ -298,13 +306,24 @@ pub(super) async fn deploy(home: &Home, options: &Deploy) -> Result<Local> {
     if let Some(smtp) = &options.smtp {
         wrangler.put_secret("HUB_SMTP", smtp)?;
     }
+    if let Some(from) = &options.mail_from {
+        wrangler.put_secret("HUB_MAIL_FROM", from)?;
+        // The Worker prefers SMTP.
+        if secrets.contains("HUB_SMTP") {
+            wrangler.delete_secret("HUB_SMTP")?;
+        }
+    }
     // Last: until it is set the Worker says it is not set up, and `init` then
     // deploys again.
     wrangler.put_secret("HUB_TOKEN", &local.token)?;
     wait_ready(&local).await?;
     Deployed::record(home, &local.hub)?;
     println!("Worker 就绪：{}", local.hub);
-    if options.smtp.is_none() && !secrets.contains("HUB_SMTP") {
+    if options.smtp.is_none()
+        && options.mail_from.is_none()
+        && !secrets.contains("HUB_SMTP")
+        && !secrets.contains("HUB_MAIL_FROM")
+    {
         println!("没有配邮件发送，登录验证码在本机用 niumad login 拿。");
     }
     Ok(local)
@@ -489,6 +508,16 @@ impl Wrangler {
             .expect("stdin is piped")
             .write_all(value.as_bytes())?;
         ensure!(child.wait()?.success(), "wrangler secret put {name} 失败");
+        Ok(())
+    }
+
+    fn delete_secret(&self, name: &str) -> Result<()> {
+        // Without a terminal wrangler does not ask.
+        let status = self
+            .command(&["secret", "delete", name])
+            .stdin(Stdio::null())
+            .status()?;
+        ensure!(status.success(), "wrangler secret delete {name} 失败");
         Ok(())
     }
 }
