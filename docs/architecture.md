@@ -65,7 +65,7 @@ fleet/hosts/<host>.json           HostView
   break or outer spaces, is written as a JSON string. Empty fields are left out. Fields the reader does not know stay.
 - **Ids.** `T-0001`, `D-0001`, `P-0001` on the primary, `T-M0001` elsewhere, `M` being a letter tag of the host.
 - **Machine-local** files are in `~/.niuma` (`$NIUMA_HOME`): `niuma.toml` (Worker URL, machine token, host name,
-  primary), `sync.json`, `sync-base/` (each file as last synced), `outbox.jsonl`, `accounts/<id>/`, `accounts.json`, `work/<task>/`, `sessions/<task>.jsonl`, `logs/`.
+  primary), `sync.json`, `sync-base/` (each file as last synced), `outbox.jsonl`, `accounts/<id>/`, `accounts.json`, `work/<task>/`, `sessions/<task>.jsonl`, `logs/`, and after an update `update.json` and `niumad.old`.
 
 ## Sync
 
@@ -109,7 +109,8 @@ for WebSockets, media and hooks. Errors are `{"error": "<code>", "message": "<pl
 | `POST /api/deliveries/<id>/replay` | client | → `DeliveryView`; 409 while it is queued |
 | `WS /api/stream` | client | receives `OwnerFrame`, sends `ClientFrame`; text `ping` → `pong` |
 | `POST /api/look` | client | `LookRequest` → `Seen`: what is in a task's workspace, asked of its machine over the socket and not stored; 503 `host_offline`, 504 `host_silent` after 20 s |
-| `POST /api/host/looks/<id>` | machine | `Seen`, the answer to a `HostFrame::Look` |
+| `POST /api/hosts/command` | client | `CommandRequest` → `Commanded`: a machine updates or restarts its `niumad`; not kept for one that is away, 503 and 504 as for a look |
+| `POST /api/host/looks/<id>` | machine | `Seen` or `Commanded`, the answer to a `HostFrame::Look` or `Command` |
 | `WS /api/host/stream` | machine | receives `HostFrame`, sends `LiveFrame`; `ping` → `pong` |
 | `GET /api/host/inbox?after=<seq>` | primary | → `{items: InboxItem[]}`; everything up to `after` is dropped |
 | `POST /api/host/events` | machine | `{events: HubEvent[]}`, idempotent by id |
@@ -204,7 +205,24 @@ handover, kept in the task for the next run.
 reset. Anything else: retry after 30 s, 2 min, 10 min with 20% jitter up to `max_attempts`, then `failed`. The owner
 hears of a failure only when they asked for the work or it cannot go on.
 
-**Shutdown.** Stop claiming, give turns 25 s, cancel the rest, requeue with their sessions and no attempt counted.
+**Shutdown.** Stop claiming, give turns 25 s, cancel the rest, requeue with their sessions and no attempt counted. An
+agent that dies while the daemon stops is no failed attempt either.
+
+**Restart.** A shutdown, after which the process executes the installed `niumad` in its place, so it needs no service
+manager and stays the process one started. Queued and waiting tasks are files and are not touched; the requeued ones go on
+in their sessions on the same host, which has them to itself for 10 minutes. During a rest they go on after it.
+
+**Update.** `niumad` takes `niumad-<target>.tar.gz` of the latest GitHub release, checks it against `SHA256SUMS`, runs its
+`--version` and renames it into place while the tasks go on, then restarts. `HostView::upkeep` says how far it is; those
+heartbeats go up at once. The program from before stays in `~/.niuma/niumad.old` until the new one has reached the hub. One
+that was started three times without that is replaced by it, and the host says so. Only the owner starts an update: in the
+app, or with `niumad update` on the machine.
+
+**Worker.** `niumad` carries the Worker's sources. `~/.niuma/worker.json` holds the address, the digest of the sources and
+the version of the last deploy from this machine. A primary of a later version with other sources deploys them with
+wrangler once it has reached the hub; tasks go on meanwhile. Only the code is replaced, never a secret. Without that file,
+for another address, or when the Cloudflare account signed in to has no such Worker, it deploys nothing. A failure is in
+`HostView::upkeep` and is tried again at the next start; `niumad cloud deploy` by hand ends it too.
 
 ## Flows
 

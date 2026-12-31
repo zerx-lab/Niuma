@@ -39,6 +39,8 @@
 | `resources` | load, how many runs and build jobs fit, disk cleanup | `Governor` |
 | `memory` | the memory limit of the systemd service, which follows what the machine has left | `Guard` |
 | `runtimes` | built-in and custom runtimes with their settings applied | `resolve`, `order_for` |
+| `upkeep` | updates and restarts of the daemon itself, and the way back from a version that does not start | `command`, `install`, `restart`, `Keeper` |
+| `cli::cloud` | the Worker: `niumad cloud deploy`, and the deploy after an update of the primary | `deploy`, `keep_current` |
 | `cli` | `niumad` commands | `main` |
 
 ## Signatures

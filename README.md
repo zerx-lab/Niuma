@@ -91,7 +91,11 @@ app 也有现成的安装包，在 [Releases](https://github.com/zerx-lab/Niuma/
 | 接收 GitHub 事件 | `niumad project add 我的项目 --repo owner/repo`<br>`niumad webhook setup owner/repo` |
 | 再加一台机器 | `niumad join https://niuma.<你的账号>.workers.dev` |
 | 在其他设备上登录 app | `niumad login` 生成一次性验证码 |
+| 更新 niumad | 在 app 的“机器”页点“更新”，或在那台机器上运行 `niumad update` |
+| 更新 Worker | 主机更新后自动部署；失败时“机器”页会说明原因，在主机上运行 `niumad cloud deploy` |
 | 排查问题 | `niumad doctor` 逐项检查并说明怎么修 |
+
+更新和重启不会丢任务：运行中的任务先放回队列，重启后在原来的 session 里接着做；等待中的任务不受影响。
 
 ## 工作原理
 

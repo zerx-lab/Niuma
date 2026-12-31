@@ -111,7 +111,7 @@ the task there (with undo). Status columns take no drops: the scheduler owns the
 | Project settings | Name, goal, color, repositories, checks, folders per machine, member, runtimes, parallel limit, own rest hours, webhooks, archive, delete. |
 | Automation | Routines, GitHub webhook, generic hooks, deliveries with outcome and replay. |
 | Reports | Files under `reports/`, rendered. |
-| Hosts | Machines: load, runtimes with ACP version, accounts, running tasks, how to add one. |
+| Hosts | Machines: load, `niumad` version with update and restart, runtimes with ACP version, accounts, running tasks, how to add one. |
 | Settings | General, members, runtimes and MCP servers, accounts and secrets, rest hours, notifications, safety. Members, runtimes, MCP servers and accounts are lists; a dialog adds or edits one. Only installed runtimes are listed and offered; the other built-in ones are named under the list. |
 | Login | Email, then the code. |
 
