@@ -15,14 +15,11 @@ use crate::{
     feed::{Attachments, sender},
     markdown::Markdown,
     pages::Ctx,
-    shell::{Intent, Link},
+    shell::{Intent, Link, set_about},
     state::{Changes, Command},
     text,
     ui::{element, relative_time, text_element},
 };
-
-/// A context with more characters or lines than this starts folded.
-const LONG: (usize, usize) = (240, 6);
 
 pub struct Card {
     inner: Rc<Inner>,
@@ -45,8 +42,6 @@ struct Nodes {
     age: NodeId,
     question: NodeId,
     context: NodeId,
-    body: NodeId,
-    more: NodeId,
     done: NodeId,
     choice: NodeId,
     by: NodeId,
@@ -73,8 +68,6 @@ struct Model {
     picked: Vec<bool>,
     sent: Option<Sent>,
     correcting: bool,
-    expanded: bool,
-    long: bool,
     outcome: Outcome,
     /// How often the member has said it could not read an answer.
     notices: usize,
@@ -142,11 +135,7 @@ impl Card {
         let question = element(doc, root, Tag::P, "dcard-question");
 
         let context = element(doc, root, Tag::Div, "dcard-context");
-        let body = element(doc, context, Tag::Div, "dcard-body");
-        let markdown = Markdown::mount(doc, body);
-        let more = text_element(doc, context, Tag::Button, "msg-link", text::SHOW_ALL.get());
-        doc.set_attr(more, "type", "button");
-        doc.set_attr(more, "id", format!("dcard-{id}-more"));
+        let markdown = Markdown::mount(doc, context);
         let attachments = Attachments::mount(doc, root);
 
         let done = element(doc, root, Tag::Div, "dcard-done");
@@ -204,8 +193,6 @@ impl Card {
                 age,
                 question,
                 context,
-                body,
-                more,
                 done,
                 choice,
                 by,
@@ -230,8 +217,6 @@ impl Card {
                 picked: Vec::new(),
                 sent: None,
                 correcting: false,
-                expanded: false,
-                long: false,
                 outcome: Outcome::Open,
                 notices: 0,
             }),
@@ -256,6 +241,12 @@ impl Card {
             options(doc, &self.inner, view);
         }
         doc.set_attr(nodes.root, "aria-label", view.question.clone());
+        set_about(
+            doc,
+            nodes.root,
+            view.task.as_deref(),
+            view.project.as_deref(),
+        );
         doc.set_text(nodes.kind, text::card_kind(view.kind));
         doc.set_text(nodes.who, sender(ctx.store, &view.member));
         doc.set_text(nodes.age, &relative_time(ctx.now, view.created));
@@ -267,7 +258,6 @@ impl Card {
         let (outcome, notices) = resolve(ctx, view);
         {
             let mut model = self.inner.model.borrow_mut();
-            model.long = view.body.chars().count() > LONG.0 || view.body.lines().count() > LONG.1;
             model.notices = notices;
             let arrived = model.sent.as_ref().is_some_and(|sent| match &outcome {
                 Outcome::Answered { event, .. } => sent.after.as_ref() != Some(event),
@@ -284,7 +274,7 @@ impl Card {
             }
             model.outcome = outcome;
         }
-        doc.toggle_class(nodes.context, "empty", view.body.is_empty());
+        doc.set_attr(nodes.context, "hidden", view.body.is_empty());
         paint(doc, &self.inner);
     }
 
@@ -436,26 +426,6 @@ fn paint(doc: &mut Document, inner: &Inner) {
     doc.toggle_class(nodes.root, "answered", !open);
     doc.set_attr(nodes.form, "hidden", !open);
     doc.set_attr(nodes.done, "hidden", !settled);
-    doc.set_attr(
-        nodes.context,
-        "hidden",
-        !open || doc.has_class(nodes.context, "empty"),
-    );
-    doc.toggle_class(nodes.body, "folded", model.long && !model.expanded);
-    doc.set_attr(nodes.more, "hidden", !model.long);
-    doc.set_attr(
-        nodes.more,
-        "aria-expanded",
-        if model.expanded { "true" } else { "false" },
-    );
-    doc.set_text(
-        nodes.more,
-        if model.expanded {
-            text::LESS.get()
-        } else {
-            text::SHOW_ALL.get()
-        },
-    );
 
     let (choice, by, reason, correct) = match &model.outcome {
         Outcome::Open => (String::new(), "", String::new(), None),
@@ -641,15 +611,6 @@ fn listen(doc: &mut Document, inner: &Rc<Inner>, field: NodeId) {
             ev.prevent();
             ev.stop();
         }
-    });
-
-    let held = Rc::clone(inner);
-    doc.on(nodes.more, EventKind::Click, move |doc, _| {
-        {
-            let mut model = held.model.borrow_mut();
-            model.expanded = !model.expanded;
-        }
-        paint(doc, &held);
     });
 
     let held = Rc::clone(inner);

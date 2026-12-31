@@ -1,0 +1,27 @@
+# GitHub 分屏:从任务的 Issue / PR 打开,看 PR、Actions 运行,占满窗口,窄窗口
+size 1400 860
+click "#row-T-0012"
+wait 600
+click "#fact-issue .task-link"
+wait 800
+shot pull
+click "#github-expand"
+wait 400
+shot pull-expanded
+click "#github-expand"
+wait 400
+click "#fact-issue .task-link:nth-child(2)"
+wait 800
+shot run
+click ".task-main a.md-commit"
+wait 800
+shot commit
+size 960 760
+wait 400
+shot narrow
+size 390 844
+wait 400
+shot phone
+click "#github-close"
+wait 400
+shot phone-closed

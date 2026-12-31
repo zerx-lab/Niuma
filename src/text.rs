@@ -145,6 +145,7 @@ pub const FOLD: Text = Text::new("折叠", "Collapse");
 pub const UNFOLD: Text = Text::new("展开", "Expand");
 
 pub const TOGGLE_SIDEBAR: Text = Text::new("切换侧边栏（⌘B）", "Toggle sidebar (⌘B)");
+pub const RESIZE_SIDEBAR: Text = Text::new("调整侧边栏宽度", "Resize the sidebar");
 pub const BACK: Text = Text::new("后退（⌘[）", "Back (⌘[)");
 pub const FORWARD: Text = Text::new("前进（⌘]）", "Forward (⌘])");
 
@@ -858,7 +859,6 @@ pub const NOTHING_YET: Text = Text::new(
     "No tasks yet. Press ⌘N to give the team something to do",
 );
 pub const PROJECT_SETTINGS: Text = Text::new("项目设置", "Project settings");
-pub const SHOW_ALL: Text = Text::new("展开全文", "Show all");
 pub const RECOMMENDED: Text = Text::new("推荐", "Recommended");
 pub const PICK_NONE: Text = Text::new("都不做", "None of these");
 pub const REPLY: Text = Text::new("回复", "Reply");
@@ -871,8 +871,6 @@ pub const WITHDRAWN: Text = Text::new("已撤回", "Withdrawn");
 pub const HANDLED: Text = Text::new("已处理", "Handled");
 pub const CORRECT: Text = Text::new("更正", "Correct it");
 pub const OVERRULE: Text = Text::new("推翻", "Overrule");
-pub const TASK_ITEM_DONE: Text = Text::new("已完成", "Done");
-pub const TASK_ITEM_OPEN: Text = Text::new("未完成", "Not done");
 
 pub fn rest_until_start(time: &str) -> String {
     say!(
@@ -943,6 +941,8 @@ pub const TASK_SUBTASKS_CANCELLED: Text = Text::new(
     "Subtasks were cancelled too; retry them one by one if needed",
 );
 pub const TASK_FACTS: Text = Text::new("任务信息", "Task details");
+pub const TOGGLE_FACTS: Text = Text::new("切换任务信息栏", "Toggle task details");
+pub const RESIZE_FACTS: Text = Text::new("调整任务信息栏宽度", "Resize the task details");
 pub const TASK_MEMBER: Text = Text::new("成员", "Member");
 pub const TASK_RUNTIME: Text = Text::new("Runtime", "Runtime");
 pub const TASK_MACHINE: Text = Text::new("机器", "Machine");
@@ -981,11 +981,9 @@ pub const TOOL_FETCH: Text = Text::new("抓取", "Fetch");
 pub const TOOL_OTHER: Text = Text::new("工具", "Tool");
 pub const TOOL_PENDING: Text = Text::new("等待执行", "Pending");
 pub const TOOL_RUNNING: Text = Text::new("执行中", "Running");
-pub const TASK_RUNS: Text = Text::new("运行记录", "Runs");
 pub const TASK_RUN_NEEDS_DECISION: Text = Text::new("需要决定", "Needs decision");
 pub const TASK_RUN_DELEGATED: Text = Text::new("拆了子任务", "Split into subtasks");
 pub const TASK_RUN_ERROR: Text = Text::new("出错", "Error");
-pub const TASK_THREAD: Text = Text::new("讨论", "Thread");
 pub const TASK_MESSAGE: Text = Text::new("给这个任务留言", "Message about this task");
 pub const TASK_SEND: Text = Text::new("发送", "Send");
 pub const TASK_HINT_RUNNING: Text = Text::new(
@@ -1002,6 +1000,66 @@ pub const TASK_HINT_QUEUED: Text = Text::new(
     "下次运行时 agent 会看到",
     "The agent sees it on the next run",
 );
+
+pub const GITHUB_EXPAND: Text = Text::new("占满窗口", "Fill the window");
+pub const GITHUB_SHRINK: Text = Text::new("恢复分屏", "Back to the split");
+pub const GITHUB_CLOSE: Text = Text::new("关闭 GitHub 面板", "Close GitHub");
+pub const COMMIT_NOWHERE: Text = Text::new("不知道这个提交在哪个仓库", "Unknown repository");
+pub const COMMIT_NOWHERE_NOTE: Text = Text::new(
+    "在项目设置里填写仓库后就能打开",
+    "Commits open once the project's settings name its repositories",
+);
+pub const RESIZE_GITHUB: Text = Text::new("调整 GitHub 面板宽度", "Resize GitHub");
+
+pub fn github_run(id: &str) -> String {
+    say!("运行 {id}", "run {id}")
+}
+
+pub const PICK_MODEL: Text = Text::new("选模型和思考深度", "Pick a model and thinking level");
+pub const SEARCH_MODELS: Text = Text::new("搜索模型", "Search models");
+pub const EFFORT: Text = Text::new("思考深度", "Thinking");
+pub const EFFORT_DEFAULT: Text = Text::new("默认", "Default");
+pub const EFFORT_OFF: Text = Text::new("不思考", "No thinking");
+pub const EFFORT_MINIMAL: Text = Text::new("极低", "Minimal");
+pub const EFFORT_LOW: Text = Text::new("低", "Low");
+pub const EFFORT_MEDIUM: Text = Text::new("中", "Medium");
+pub const EFFORT_HIGH: Text = Text::new("高", "High");
+pub const EFFORT_XHIGH: Text = Text::new("很高", "Extra high");
+pub const EFFORT_MAX: Text = Text::new("最高", "Max");
+pub const EFFORT_AUTO: Text = Text::new("自动", "Auto");
+
+/// A thinking level by its id at the runtime; one not known keeps its id.
+pub fn effort(level: &str) -> &str {
+    match level {
+        "off" | "none" => EFFORT_OFF.get(),
+        "minimal" => EFFORT_MINIMAL.get(),
+        "low" => EFFORT_LOW.get(),
+        "medium" => EFFORT_MEDIUM.get(),
+        "high" => EFFORT_HIGH.get(),
+        "xhigh" => EFFORT_XHIGH.get(),
+        "max" => EFFORT_MAX.get(),
+        "auto" | "default" => EFFORT_AUTO.get(),
+        other => other,
+    }
+}
+
+pub fn thinking_level(level: &str) -> String {
+    say!("思考深度：{level}", "Thinking: {level}")
+}
+
+/// The model a runtime picks by itself; it does not say which one that is.
+pub fn default_model(runtime: &str) -> String {
+    say!("{runtime} 默认模型", "{runtime} default")
+}
+
+pub fn in_project(name: &str) -> String {
+    say!("项目：{name}", "Project: {name}")
+}
+
+/// The head of a finished run in the history.
+pub fn run_ended(result: &str) -> String {
+    say!("运行结束：{result}", "Run ended: {result}")
+}
 
 pub fn task_step(steps: u32) -> String {
     say!("第 {steps} 步", "Step {steps}")

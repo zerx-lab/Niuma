@@ -31,7 +31,7 @@ const STEP_MS: f64 = 1500.0;
 /// Entries of the transcript a watcher gets at once.
 const HISTORY: usize = 3;
 /// Entries of the whole transcript.
-const SCRIPT: usize = 8;
+const SCRIPT: usize = 9;
 
 pub struct Demo {
     /// Only the login works until a code is entered.
@@ -595,6 +595,8 @@ impl Demo {
                 member,
                 host,
                 runtime,
+                model,
+                effort,
             } => {
                 if let Some(task) = self.task_mut(&id) {
                     if let Some(member) = member {
@@ -603,9 +605,12 @@ impl Demo {
                     if let Some(host) = host {
                         task.host = (host != "any").then_some(host);
                     }
-                    if runtime.is_some() {
+                    if runtime.is_some() && runtime != task.runtime {
                         task.runtime = runtime;
+                        (task.model, task.effort) = (None, None);
                     }
+                    task.model = model.or(task.model.take());
+                    task.effort = effort.or(task.effort.take());
                     task.updated = now;
                 }
             }
@@ -987,7 +992,13 @@ fn entry(step: usize, title: &str, now: Timestamp) -> Option<LiveEntry> {
         7 => (
             "message",
             LiveBlock::Message {
-                text: "改好了，正在录一段操作视频确认。".to_owned(),
+                text: "改好了，正在整理".to_owned(),
+            },
+        ),
+        8 => (
+            "message",
+            LiveBlock::Message {
+                text: SUMMARY.to_owned(),
             },
         ),
         _ => return None,
@@ -1026,6 +1037,7 @@ fn task(
         host: None,
         runtime: None,
         model: None,
+        effort: None,
         decision: None,
         parent: None,
         summary: None,
@@ -1043,7 +1055,12 @@ fn task(
 fn with_history(mut tasks: Vec<TaskView>) -> Vec<TaskView> {
     for task in &mut tasks {
         match task.id.as_str() {
-            "T-0012" => task.branch = Some("niuma/t-0012".to_owned()),
+            "T-0012" => {
+                task.branch = Some("niuma/t-0012".to_owned());
+                task.model = Some("opus".to_owned());
+                task.effort = Some("high".to_owned());
+                task.thread_key = Some("stencil-hq/tern#91".to_owned());
+            }
             "T-0009" => task.parent = Some("T-0012".to_owned()),
             "T-0020" => {
                 task.host = Some("mac-studio".to_owned());
@@ -1064,7 +1081,10 @@ fn body(id: &str, title: &str) -> String {
         "T-0012" => {
             "\n复现：在标签栏里快速拖动任意标签页。\n\n\
              ## Run 2026-12-30 22:50 · mac-studio · claude · 310s\n\n\
-             **error** — 复现脚本超时，换用录屏定位。\n"
+             **error** — 复现脚本超时，换用录屏定位。CI 见 \
+             https://github.com/stencil-hq/tern/actions/runs/7000000001\n\n\
+             PR：https://github.com/stencil-hq/tern/pull/91，图标的改动在 \
+             `5798e26d4036800f26ac9d6b7ffa5c69ea500905`，还没有合并。\n"
         }
         "T-0020" => {
             "\n## Run 2026-12-30 20:50 · mac-studio · claude · 1200s\n\n\
@@ -1463,15 +1483,26 @@ fn status() -> Status {
         model: None,
         autonomy: Autonomy::Onboarding,
     };
-    let runtime = |id: &str, name: &str| RuntimeView {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        hosts: vec!["mac-studio".to_owned(), "nuc-linux".to_owned()],
-        protocol: Some(1),
-        version: None,
-        models: Vec::new(),
-        custom: false,
-    };
+    let runtime =
+        |id: &str, name: &str, models: &[(&str, &str)], effort: Option<&str>| RuntimeView {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            hosts: vec!["mac-studio".to_owned(), "nuc-linux".to_owned()],
+            protocol: Some(1),
+            version: None,
+            models: models
+                .iter()
+                .map(|&(id, name)| (id.to_owned(), name.to_owned()))
+                .collect(),
+            efforts: effort
+                .iter()
+                .flat_map(|_| ["low", "medium", "high", "xhigh"])
+                .map(|level| (level.to_owned(), level.to_owned()))
+                .collect(),
+            model: models.first().map(|&(id, _)| id.to_owned()),
+            effort: effort.map(str::to_owned),
+            custom: false,
+        };
     Status {
         tasks: with_history(tasks())
             .into_iter()
@@ -1485,9 +1516,24 @@ fn status() -> Status {
             member("reviewer", "审查", "审查 PR"),
         ],
         runtimes: vec![
-            runtime("claude", "Claude Code"),
-            runtime("codex", "Codex"),
-            runtime("omp", "omp"),
+            runtime(
+                "claude",
+                "Claude Code",
+                &[("default", "default"), ("opus", "opus"), ("haiku", "haiku")],
+                Some("high"),
+            ),
+            runtime(
+                "codex",
+                "Codex",
+                &[("gpt-5.2", "gpt-5.2"), ("gpt-5.2-codex", "gpt-5.2-codex")],
+                Some("medium"),
+            ),
+            runtime("omp", "omp", &[], None),
+            RuntimeView {
+                hosts: Vec::new(),
+                protocol: None,
+                ..runtime("gemini", "Gemini CLI", &[], None)
+            },
         ],
         rest: RestState {
             resting: true,
@@ -1540,6 +1586,14 @@ fn settings() -> Settings {
             github: "azhe".to_owned(),
             ..Owner::default()
         },
+        members: BTreeMap::from([(
+            "engineer".to_owned(),
+            niuma_core::MemberSettings {
+                runtimes: vec!["claude".to_owned(), "codex".to_owned()],
+                model: Some("opus".to_owned()),
+                ..niuma_core::MemberSettings::default()
+            },
+        )]),
         routines: BTreeMap::from([
             (
                 "daily-check".to_owned(),
@@ -1824,6 +1878,18 @@ fn files() -> BTreeMap<String, String> {
         (
             "reports/tern/scroll.md",
             "# 滚动性能\n\n掉帧在字形缓存。\n",
+        ),
+        (
+            "agents/lead/profile.md",
+            "---\nname: 组长\nabout: 拆任务、排优先级、答复你\n---\n\n先弄清目标，再把大事拆成能独立完成的任务。\n",
+        ),
+        (
+            "agents/engineer/profile.md",
+            "---\nname: 工程师\nabout: 实现和修复\n---\n\n先复现，再改；改完跑相关测试。\n",
+        ),
+        (
+            "agents/reviewer/profile.md",
+            "---\nname: 审查\nabout: 审查 PR\n---\n\n按文件和行号留评论，从不批准。\n",
         ),
         ("memory/owner.md", "- 界面文案用中文\n"),
         ("policies/review.md", "- 合并前要跑测试\n"),

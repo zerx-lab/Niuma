@@ -9,6 +9,11 @@ wait 300
 click "#project-tern"
 wait 300
 shot channel
+click "#composer-agent"
+wait 300
+shot channel-model
+key Escape
+wait 300
 click "#dcard-D-0003-opt-2"
 wait 300
 shot answered
@@ -31,6 +36,15 @@ click "[aria-label='移除 missing.log']"
 click "#composer-send"
 wait 2000
 shot attached
+click ".att-image"
+wait 400
+shot picture
+click "#lightbox-in"
+click "#lightbox-in"
+wait 100
+shot picture-zoomed
+key Escape
+wait 400
 click "#project-docs"
 wait 300
 shot results
@@ -61,6 +75,11 @@ wait 300
 click "#project-shop"
 wait 300
 shot phone-channel
+click "#composer-agent"
+wait 300
+shot phone-channel-model
+key Escape
+wait 300
 size 1200 760
 click "#project-tern"
 wait 300

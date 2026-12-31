@@ -22,6 +22,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    access::Alerts,
     shell::{Intent, Link},
     state::{Changes, Command, Store, TaskQuery},
     text,
@@ -114,6 +115,8 @@ pub struct Ctx<'a> {
     pub now: Timestamp,
     /// How the owner left the columns of the overview's board.
     pub grouping: board::Grouping,
+    /// The notifications of this machine.
+    pub alerts: Alerts,
 }
 
 pub trait View {

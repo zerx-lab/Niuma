@@ -1,0 +1,209 @@
+/* The box a message is written in, after Tern's composer: one rounded face with
+   the words, and under them pills, quiet facts and the round send button. */
+
+.compose {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 14px 12px 10px 18px;
+	border-radius: 22px;
+	background: var(--composer-face);
+	box-shadow: var(--pop-shadow);
+	-stencil-rim: var(--rim);
+	cursor: text;
+
+	/* the box is the field's frame */
+	.fld.fld-area,
+	.fld.fld-area:focus-within {
+		padding: 0;
+		border-radius: 0;
+		background: none;
+		box-shadow: none;
+	}
+
+	.fld-in {
+		font-size: 14px;
+	}
+
+	.fld-in::placeholder {
+		color: var(--t3);
+	}
+}
+
+.compose-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	margin: 2px -2px 0 -8px;
+}
+
+.compose-lead {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.compose-pill {
+	flex: 0 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 28px;
+	padding: 0 12px 0 10px;
+	border-radius: 999px;
+	box-shadow: inset 0 0 0 1px var(--l2);
+	color: var(--t1);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: default;
+
+	&[aria-haspopup]:hover,
+	&[aria-expanded='true'] {
+		background: var(--fill-2);
+	}
+}
+
+.compose-pill-chevron {
+	flex: none;
+	display: flex;
+	color: var(--t3);
+
+	svg {
+		width: 12px;
+		height: 12px;
+	}
+}
+
+/* the models and thinking levels to pick from */
+.agent-pick {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 340px;
+	max-width: calc(100vw - 32px);
+	padding: 4px;
+}
+
+.agent-models {
+	max-height: 300px;
+	overflow-y: auto;
+}
+
+.agent-levels {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: 8px 4px 2px;
+	border-top: 1px solid var(--l1);
+	font-size: 12px;
+}
+
+.agent-levels-name {
+	margin-right: 4px;
+	color: var(--t3);
+}
+
+.agent-level {
+	height: 24px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--r-ctl);
+	background: transparent;
+	color: var(--t2);
+	font: inherit;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+
+	&[aria-pressed='true'] {
+		background: var(--fill-3);
+		color: var(--t1);
+		font-weight: 500;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+}
+
+.compose-pill-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* how hard it thinks, after the model */
+.compose-pill-more:not([hidden]) {
+	flex: none;
+	color: var(--t3);
+	font-weight: 400;
+}
+
+/* a logo has the size of its file: this is the size it gets */
+.agent-logo {
+	flex: none;
+	display: flex;
+	color: var(--t1);
+
+	svg {
+		width: 15px;
+		height: 15px;
+	}
+}
+
+/* takes a line of its own where the pills leave no room */
+.compose-note {
+	flex: 1 1 200px;
+	min-width: 0;
+	color: var(--t3);
+	font-size: 12px;
+	line-height: 16px;
+	cursor: default;
+}
+
+.compose-lead .icon-btn {
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border-radius: 999px;
+	box-shadow: inset 0 0 0 1px var(--l2);
+
+	&:hover {
+		box-shadow: inset 0 0 0 1px var(--l3);
+	}
+}
+
+.compose .compose-send {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background: var(--t1);
+	color: var(--bg-2);
+
+	svg {
+		width: 16px;
+		height: 16px;
+	}
+
+	&:hover {
+		background: var(--t2);
+	}
+
+	/* nothing to send yet */
+	&[disabled] {
+		background: var(--fill-3);
+		color: var(--t3);
+		cursor: default;
+	}
+}

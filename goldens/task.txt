@@ -5,6 +5,33 @@ shot running
 click "#live-test .task-fold"
 wait 300
 shot running-tool
+size 1200 480
+wait 300
+hover "#task-actions"
+wheel 0 330
+wait 300
+hover "#task-timeline"
+wheel 0 -120
+wait 400
+shot running-scrolled-up
+click "#task-latest"
+wait 400
+click "#toggle-facts"
+wait 400
+shot facts-closed
+click "#toggle-facts"
+size 1200 900
+click "#live-edit .task-fold"
+wait 3200
+click "#task-latest"
+wait 400
+shot rich
+hover "#task-timeline"
+wheel 0 -560
+wait 400
+shot rich-upper
+size 1200 760
+wait 400
 key cmd+k
 type "启动时缓存"
 key Enter
@@ -15,9 +42,11 @@ type "修复登录过期"
 key Enter
 wait 300
 shot finished
-click "#run-1 .task-fold"
+click "#composer-agent"
 wait 300
-shot finished-run
+shot pick-model
+key Escape
+wait 300
 key cmd+k
 type "全部任务"
 key Enter

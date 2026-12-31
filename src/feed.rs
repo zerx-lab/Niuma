@@ -15,22 +15,26 @@ use brayer::{
     icons::{Icon, IconHandle},
     kit::{
         Button, Completion, CompletionHover, CompletionPointer, Composer, ComposerAction,
-        ComposerHandle, IconButton, KeyOutcome, ListboxAction, ListboxReveal, ListboxRow,
-        TextAreaHandle, Trigger, TriggerPosition,
+        ComposerHandle, IconButton, KeyOutcome, ListboxAction, ListboxReveal, ListboxRow, Trigger,
+        TriggerPosition,
     },
     ui::{
         Document, DropOp, EventKind, NodeId, Tag,
-        css::{Image, Property, Value},
+        css::{Image, Length, Property, Value},
+        gfx::Size,
     },
 };
 use jiff::{Timestamp, civil};
 use niuma_core::{DecisionKind, DecisionView, EventKind as Kind, HubEvent, NewMessage};
 
 use crate::{
+    agent::{Agent, AgentLine},
     card::Card,
+    compose::ComposeBox,
+    lightbox::{self, Shot},
     markdown::Markdown,
-    pages::{Ctx, Page},
-    shell::{Intent, Link},
+    pages::{Ctx, Page, settings::Latest},
+    shell::{Intent, Link, set_about},
     state::{self, Changes, Command, Store},
     text::{self, Text},
     ui::{Keyed, Shown, StateView, clock, element, seconds_since, text_element},
@@ -230,14 +234,30 @@ impl Attachments {
                     );
                 doc.set_text(node, "");
                 if let Some(mime) = image_type(bytes) {
-                    let image = element(doc, node, Tag::Div, "att-image");
-                    doc.set_attr(image, "role", "img");
-                    doc.set_attr(image, "aria-label", name.to_owned());
-                    let source = data_url(mime, bytes);
-                    doc.style(image).set(
-                        Property::BackgroundImage,
-                        Value::Images([Image::Url(source.into())].into()),
-                    );
+                    let source = Value::Images([Image::Url(data_url(mime, bytes).into())].into());
+                    let Some(natural) = natural_size(bytes) else {
+                        let image = element(doc, node, Tag::Div, "att-image");
+                        doc.set_attr(image, "role", "img");
+                        doc.set_attr(image, "aria-label", name.to_owned());
+                        doc.style(image).set(Property::BackgroundImage, source);
+                        return;
+                    };
+                    let image = element(doc, node, Tag::Button, "att-image");
+                    doc.set_attr(image, "aria-label", text::enlarge(name));
+                    // No wider than the picture, so that only it can be clicked.
+                    let width = THUMB.w.min(THUMB.h * natural.w / natural.h);
+                    doc.style(image)
+                        .set(Property::BackgroundImage, source.clone())
+                        .set(Property::Width, Value::Length(Length::Px(width)))
+                        .set(
+                            Property::Height,
+                            Value::Length(Length::Px(width * natural.h / natural.w)),
+                        );
+                    let name = name.to_owned();
+                    doc.on(image, EventKind::Click, move |doc, _| {
+                        let shot = Shot::of_css(name.clone(), source.clone(), natural);
+                        lightbox::open(doc, shot);
+                    });
                 } else {
                     let row = element(doc, node, Tag::Div, "att-file");
                     IconHandle::mount(Icon::File, doc, row);
@@ -247,6 +267,19 @@ impl Attachments {
             },
         );
     }
+}
+
+/// The room a picture has among the messages.
+const THUMB: Size = Size { w: 320.0, h: 200.0 };
+
+/// A picture's own size, from its header.
+fn natural_size(bytes: &[u8]) -> Option<Size> {
+    const LIMITS: stencil_image::Limits = stencil_image::Limits {
+        side: 32_768,
+        pixels: 1 << 30,
+    };
+    let [width, height] = LIMITS.probe(bytes)?;
+    (width > 0 && height > 0).then(|| Size::new(width as f32, height as f32))
 }
 
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
@@ -437,6 +470,8 @@ fn build_row(doc: &mut Document, link: &Link, item: &Item) -> (NodeId, Row) {
         }
         Shape::Message => {
             doc.add_class(node, "msg");
+            let project = event.project.as_deref();
+            set_about(doc, node, event.reference.as_deref(), project);
             let (who, time) = head(doc, node);
             let body = Box::new(Markdown::mount(doc, node));
             let files = Box::new(Attachments::mount(doc, node));
@@ -529,8 +564,7 @@ struct Nodes {
     composer: NodeId,
     files: NodeId,
     mentions: NodeId,
-    area: TextAreaHandle,
-    send: NodeId,
+    compose: ComposeBox,
     note: NodeId,
 }
 
@@ -574,6 +608,8 @@ struct Shared {
 
 pub struct Feed {
     shared: Rc<Shared>,
+    agent: AgentLine,
+    latest: Latest,
     state: StateView,
     rows: Keyed<Row>,
 }
@@ -604,18 +640,7 @@ impl Feed {
         let composer = element(doc, root, Tag::Div, "composer");
         doc.set_attr(composer, "id", "composer");
         doc.set_attr(composer, "data-attach", "");
-        let files = element(doc, composer, Tag::Div, "composer-files");
-        doc.set_attr(files, "id", "composer-files");
         let mentions = element(doc, composer, Tag::Div, "composer-mentions");
-        let line = element(doc, composer, Tag::Div, "composer-row");
-        let attach = doc.mount_component::<IconButton>(
-            line,
-            IconButton::default()
-                .icon(Icon::FilePlus)
-                .label(text::ADD_FILES.get())
-                .title(text::ADD_FILES.get()),
-        );
-        doc.set_attr(attach, "id", "composer-attach");
         let draft = memory
             .borrow_mut()
             .channels
@@ -623,29 +648,38 @@ impl Feed {
             .or_default()
             .draft
             .clone();
-        let field = doc.mount_component::<Composer>(
-            line,
-            Composer::<()>::default()
+        let compose = ComposeBox::mount(
+            doc,
+            composer,
+            Composer::default()
                 .label(text::COMPOSER.get())
                 .placeholder(text::COMPOSER_HINT.get())
                 .value(draft)
                 .min_rows(1)
                 .max_rows(8)
                 .trigger("@", TriggerPosition::WordStart),
+            text::SEND.get(),
         );
-        let Some(area) = doc.component_state::<Composer>(field).map(|c| c.area()) else {
-            unreachable!("a composer has its state once mounted");
-        };
-        doc.set_attr(area.input, "id", "composer-input");
-        let send = doc.mount_component::<IconButton>(
-            line,
+        doc.set_attr(compose.area.input, "id", "composer-input");
+        doc.set_attr(compose.send, "id", "composer-send");
+        let files = doc.create(Tag::Div);
+        doc.add_class(files, "composer-files");
+        doc.set_attr(files, "id", "composer-files");
+        doc.insert_before(compose.root, files, Some(compose.field));
+        let attach = doc.mount_component::<IconButton>(
+            compose.lead,
             IconButton::default()
-                .icon(Icon::Send)
-                .label(text::SEND.get())
-                .title(text::SEND.get()),
+                .icon(Icon::Plus)
+                .label(text::ADD_FILES.get())
+                .title(text::ADD_FILES.get()),
         );
-        doc.set_attr(send, "id", "composer-send");
-        let note = element(doc, composer, Tag::Div, "composer-note");
+        doc.set_attr(attach, "id", "composer-attach");
+        let latest = Latest::default();
+        let (held, to) = (latest.clone(), link.clone());
+        let agent = AgentLine::mount(doc, compose.lead, move |doc, pick| {
+            held.save(doc, &to, |settings| pick.apply(&mut settings.brain));
+        });
+        let note = element(doc, compose.lead, Tag::Div, "compose-note");
         doc.set_attr(note, "id", "composer-note");
         doc.set_attr(note, "hidden", true);
 
@@ -662,8 +696,7 @@ impl Feed {
                 composer,
                 files,
                 mentions,
-                area,
-                send,
+                compose,
                 note,
             },
             outbox: RefCell::default(),
@@ -679,7 +712,7 @@ impl Feed {
             uploads: Cell::new(0),
             now: Cell::new(Timestamp::UNIX_EPOCH),
         });
-        listen(doc, &shared, field, attach);
+        listen(doc, &shared, attach);
         render_files(doc, &shared);
         render_outbox(doc, &shared);
 
@@ -695,6 +728,8 @@ impl Feed {
 
         Self {
             shared,
+            agent,
+            latest,
             state,
             rows: Keyed::default(),
         }
@@ -733,6 +768,14 @@ impl Feed {
         let note = work_note(ctx, project);
         doc.set_attr(shared.nodes.note, "hidden", note.is_empty());
         doc.set_text(shared.nodes.note, &note);
+        if changes.is_empty() || changes.any(Changes::SETTINGS) {
+            self.latest.hear(&store.settings);
+        }
+        // A pick saves all settings, so there is none before they are known.
+        let known = store.loaded(Changes::SETTINGS);
+        let agent = known.then(|| Agent::of_chat(store)).flatten();
+        let about = project.and_then(|slug| store.project(slug));
+        self.agent.draw(doc, store, agent, about);
 
         let events: &[HubEvent] = store.feeds.get(&shared.key).map_or(&[], Vec::as_slice);
         {
@@ -882,7 +925,7 @@ fn load_older(doc: &mut Document, shared: &Shared) {
     shared.link.send(doc, Intent::Ask(Box::new(load)));
 }
 
-fn listen(doc: &mut Document, shared: &Rc<Shared>, field: NodeId, attach: NodeId) {
+fn listen(doc: &mut Document, shared: &Rc<Shared>, attach: NodeId) {
     let nodes = shared.nodes;
 
     let held = Rc::clone(shared);
@@ -909,7 +952,7 @@ fn listen(doc: &mut Document, shared: &Rc<Shared>, field: NodeId, attach: NodeId
     });
 
     let held = Rc::clone(shared);
-    doc.on_action::<ComposerAction>(field, move |doc, action| {
+    doc.on_action::<ComposerAction>(nodes.compose.field, move |doc, action| {
         match action {
             ComposerAction::Input(value) => {
                 set_draft(&held, value);
@@ -944,8 +987,8 @@ fn listen(doc: &mut Document, shared: &Rc<Shared>, field: NodeId, attach: NodeId
     });
 
     let held = Rc::clone(shared);
-    doc.on(nodes.send, EventKind::Click, move |doc, _| {
-        let draft = held.nodes.area.value(doc);
+    doc.on(nodes.compose.send, EventKind::Click, move |doc, _| {
+        let draft = held.nodes.compose.area.value(doc);
         submit(doc, &held, &draft);
     });
 
@@ -1011,10 +1054,9 @@ fn sendable(channel: &Channel, draft: &str) -> bool {
 }
 
 fn refresh_send(doc: &mut Document, shared: &Shared) {
-    let draft = shared.nodes.area.value(doc);
-    let off = with_channel(shared, |channel| !sendable(channel, &draft));
-    doc.set_attr(shared.nodes.send, "disabled", off);
-    doc.toggle_class(shared.nodes.send, "dis", off);
+    let draft = shared.nodes.compose.area.value(doc);
+    let ready = with_channel(shared, |channel| sendable(channel, &draft));
+    shared.nodes.compose.set_sendable(doc, ready);
 }
 
 fn submit(doc: &mut Document, shared: &Rc<Shared>, draft: &str) {
@@ -1052,7 +1094,7 @@ fn submit(doc: &mut Document, shared: &Rc<Shared>, draft: &str) {
     let Some(message) = message else {
         return;
     };
-    shared.nodes.area.set_value(doc, "");
+    shared.nodes.compose.area.set_value(doc, "");
     close_mentions(doc, shared);
     render_files(doc, shared);
     render_outbox(doc, shared);
@@ -1315,7 +1357,7 @@ fn render_files(doc: &mut Document, shared: &Rc<Shared>) {
             doc.on(remove, EventKind::Click, move |doc, _| {
                 with_channel(&held, |channel| channel.files.retain(|f| f.id != wanted));
                 render_files(doc, &held);
-                held.nodes.area.focus(doc);
+                held.nodes.compose.area.focus(doc);
             });
             let (held, wanted) = (Rc::clone(shared), id.clone());
             doc.on(retry, EventKind::Click, move |doc, _| {
@@ -1405,10 +1447,10 @@ fn accept(doc: &mut Document, shared: &Shared, index: usize) {
     mention.popup.remove(doc);
     if let Some(id) = mention.ids.get(index) {
         let field = ComposerHandle {
-            area: shared.nodes.area,
+            area: shared.nodes.compose.area,
         };
         field.accept(doc, &mention.trigger, &format!("@{id} "));
-        set_draft(shared, &shared.nodes.area.value(doc));
+        set_draft(shared, &shared.nodes.compose.area.value(doc));
         refresh_send(doc, shared);
     }
 }

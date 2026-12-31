@@ -1,12 +1,19 @@
 //! Niuma, the owner's window onto a team of AI agents.
 
+mod access;
+mod agent;
 mod card;
+mod compose;
 mod demo;
 mod feed;
+mod github;
 mod hub;
+mod lightbox;
 mod markdown;
 mod notify;
+mod output;
 mod pages;
+mod panels;
 mod shell;
 mod state;
 mod text;
@@ -28,6 +35,7 @@ use brayer::{
 };
 
 use crate::{
+    access::{Access, Permission},
     demo::Demo,
     feed::Incoming,
     shell::{Intent, Request},
@@ -36,6 +44,10 @@ use crate::{
 
 /// The clipboard's own PNG, by its name on macOS, Linux and Windows.
 const PNG_FLAVORS: [&str; 3] = ["public.png", "image/png", "PNG"];
+
+/// Where macOS lets the owner allow this app's notifications.
+const NOTIFICATION_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.zerxlab.niuma";
 
 struct Niuma {
     doc: Document,
@@ -53,6 +65,7 @@ impl Niuma {
         for request in self.frame.take_requests() {
             match request {
                 Request::Notify(notification) => self.system.notify(notification),
+                Request::NotificationSettings => self.system.open_url(NOTIFICATION_SETTINGS),
                 // The address can come from outside: only what a browser or a
                 // mail program takes is opened.
                 Request::OpenUrl(url) => {
@@ -115,6 +128,9 @@ impl Doc for Niuma {
     fn window_focus(&mut self, focused: bool) {
         let root = self.doc.root();
         self.doc.toggle_class(root, "inactive", !focused);
+        if focused {
+            self.frame.focused();
+        }
     }
 
     /// macOS keeps its traffic lights, centered in the bar's first row;
@@ -170,9 +186,9 @@ impl HasSystem for Niuma {
                     .send(&mut self.doc, Intent::OpenNotification(id.clone()));
             }
             SystemEvent::Failed {
-                call: Call::Notify(_),
+                call: Call::Notify(id),
                 error,
-            } if !self.told_unsent => {
+            } if !self.told_unsent || notify::is_test(id) => {
                 self.told_unsent = true;
                 toast_level(
                     &mut self.doc,
@@ -297,16 +313,20 @@ fn window() -> WindowOptions {
 fn boot(args: &[String], mode: Mode) -> Result<Niuma, String> {
     let mut doc = <Niuma as App>::new_ui();
     kit::install(&mut doc, &[&theme::GEIST]);
+    markdown::install(&mut doc);
     doc.add_style(sheet!("app.css"));
     doc.add_style(sheet!("styles/shell.css"));
     doc.add_style(sheet!("styles/sidebar.css"));
     doc.add_style(sheet!("styles/pages.css"));
+    doc.add_style(sheet!("styles/compose.css"));
     doc.add_style(sheet!("styles/feed.css"));
     doc.add_style(sheet!("styles/task.css"));
     doc.add_style(sheet!("styles/board.css"));
     doc.add_style(sheet!("styles/settings.css"));
     doc.add_style(sheet!("styles/automation.css"));
     doc.add_style(sheet!("styles/login.css"));
+    doc.add_style(sheet!("styles/split.css"));
+    doc.add_style(sheet!("styles/lightbox.css"));
 
     // An offscreen run is a test or a golden: it shows the demo, and neither
     // reads nor leaves anything on this machine.
@@ -339,7 +359,22 @@ fn boot(args: &[String], mode: Mode) -> Result<Niuma, String> {
     } else {
         Language::of_locale(sys_locale::get_locale().as_deref())
     };
-    let frame = shell::Frame::mount(&mut doc, backend, prefs, language);
+    let access = if !headless {
+        Access::system()
+    } else if has("--notifications=denied") {
+        Access::fixed(Permission::Denied)
+    } else if has("--notifications=unavailable") {
+        Access::fixed(Permission::Unavailable)
+    } else {
+        Access::fixed(Permission::NotAsked)
+    };
+    let github = if demo {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/niuma-github/fixtures");
+        niuma_github::Source::Fixtures(fixtures.into())
+    } else {
+        niuma_github::Source::Gh
+    };
+    let frame = shell::Frame::mount(&mut doc, backend, prefs, language, access, github);
     Ok(Niuma {
         doc,
         frame,
@@ -359,6 +394,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::feed::testing::{node, text_of};
 
     fn open() -> Session<Niuma> {
         open_with(&["--demo"])
@@ -469,6 +505,131 @@ mod tests {
         );
         wait_for_files(&mut session, text::FILE_UNREADABLE.get());
         std::fs::remove_file(&pipe).expect("the pipe");
+    }
+
+    #[test]
+    fn a_picture_of_a_message_opens_large_zooms_and_closes() {
+        let mut session = open();
+        run(
+            &mut session,
+            &[
+                "click \"#project-tern\"",
+                "wait 300",
+                "drop \"#composer\" file docs/images/board.webp",
+            ],
+        );
+        wait_for_files(&mut session, " KB");
+        run(
+            &mut session,
+            &[
+                "click \"#composer-send\"",
+                "wait 2000",
+                "click \"button.att-image\"",
+                "wait 300",
+            ],
+        );
+        assert!(shown(&mut session, "lightbox"));
+        let fitted = text(&mut session, "lightbox-level");
+        assert_eq!(fitted, text::ZOOM_FITTED.get());
+
+        for zoom in [
+            "click \"#lightbox-in\"",
+            "dblclick 600 400",
+            "wheel 0 -100 lines",
+            "pinch 600 400 2",
+            "key =",
+        ] {
+            run(&mut session, &["move 600 400", zoom]);
+            assert!(
+                text(&mut session, "lightbox-level").ends_with('%'),
+                "{zoom}"
+            );
+            run(&mut session, &["key 0"]);
+            assert_eq!(text(&mut session, "lightbox-level"), fitted, "{zoom}");
+            // The next is no second click of a double one.
+            run(&mut session, &["wait 1000"]);
+        }
+
+        // Two fingers on a trackpad move the picture, they do not zoom it.
+        run(&mut session, &["move 600 400", "wheel 0 -100"]);
+        assert_eq!(text(&mut session, "lightbox-level"), fitted);
+
+        // On the picture a click does nothing, beside it one closes it.
+        run(&mut session, &["click 600 400", "wait 300"]);
+        assert!(shown(&mut session, "lightbox"));
+        for done in ["click 30 400", "click 4 400", "key Escape"] {
+            run(&mut session, &[done, "wait 500"]);
+            assert!(!shown(&mut session, "lightbox"), "{done}");
+            run(&mut session, &["click \"button.att-image\"", "wait 300"]);
+            assert!(shown(&mut session, "lightbox"), "after {done}");
+        }
+    }
+
+    #[test]
+    fn how_diffs_are_drawn_outlives_the_app() {
+        let prefs =
+            std::env::temp_dir().join(format!("niuma-diff-prefs-{}.json", std::process::id()));
+        // As a version before the setting left it.
+        std::fs::write(&prefs, r#"{"github_width": 600.0}"#).expect("written");
+
+        /// The app started anew, with the files of a pull request open.
+        fn start(prefs: &std::path::Path) -> (Document, shell::Frame) {
+            let mut doc = <Niuma as App>::new_ui();
+            doc.set_viewport(1400.0, 860.0, 1.0);
+            kit::install(&mut doc, &[&theme::GEIST]);
+            let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/niuma-github/fixtures");
+            let frame = shell::Frame::mount(
+                &mut doc,
+                Box::new(Demo::new()),
+                Some(prefs.to_owned()),
+                Language::Zh,
+                Access::fixed(Permission::NotAsked),
+                niuma_github::Source::Fixtures(fixtures.into()),
+            );
+            let files = "https://github.com/stencil-hq/tern/pull/91/files";
+            frame.send(&mut doc, Intent::OpenUrl(files.to_owned()));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while doc.query_all(".ghf-wrap").expect("a selector").is_empty() {
+                assert!(std::time::Instant::now() < deadline, "no files");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                settle(&mut doc, &frame);
+            }
+            (doc, frame)
+        }
+        fn settle(doc: &mut Document, frame: &shell::Frame) {
+            let now = doc.begin_frame(doc.now);
+            let scrolling = doc.advance_frame(now);
+            doc.run_callbacks();
+            frame.refresh(doc);
+            doc.finish_frame_time(scrolling);
+        }
+        let wrap = |doc: &Document| {
+            let button = doc.query_all(".ghf-wrap").expect("a selector")[0];
+            (
+                button,
+                doc.attr(button, "aria-pressed")
+                    .and_then(|value| value.text().map(|text| text.into_owned())),
+            )
+        };
+
+        let (mut doc, frame) = start(&prefs);
+        let (button, pressed) = wrap(&doc);
+        assert_eq!(pressed.as_deref(), Some("true"));
+        doc.click(button);
+        let split = doc
+            .query_all(".ghf-lay button:nth-child(2)")
+            .expect("a selector")[0];
+        doc.click(split);
+        settle(&mut doc, &frame);
+        drop((doc, frame));
+
+        let (doc, _frame) = start(&prefs);
+        assert_eq!(wrap(&doc).1.as_deref(), Some("false"));
+        let split = doc
+            .query_all(".ghf-lay button:nth-child(2)")
+            .expect("a selector")[0];
+        assert!(doc.has_class(split, "on"));
+        std::fs::remove_file(&prefs).expect("the preferences");
     }
 
     #[test]
@@ -603,6 +764,74 @@ mod tests {
         );
     }
 
+    /// The notification settings, with the system standing as `args` say.
+    fn alerts(args: &[&str]) -> Session<Niuma> {
+        let mut session = open_with(args);
+        run(
+            &mut session,
+            &[
+                "click \"#nav-settings\"",
+                "wait 300",
+                "click \"#section-notify\"",
+                "wait 300",
+            ],
+        );
+        session
+    }
+
+    fn posted(session: &mut Session<Niuma>) -> usize {
+        let state = session.app().system.json();
+        state["notifications"].as_array().map_or(0, Vec::len)
+    }
+
+    fn switched_on(session: &mut Session<Niuma>) -> bool {
+        let switch = node(session, "notify-on");
+        session.app().ui().has_class(switch, "on")
+    }
+
+    #[test]
+    fn notifications_are_off_until_turned_on_and_can_be_tried() {
+        let mut session = alerts(&["--demo"]);
+        assert!(!switched_on(&mut session));
+        assert!(!shown(&mut session, "notify-test"));
+
+        run(&mut session, &["click \"#notify-on\"", "wait 300"]);
+        assert!(switched_on(&mut session));
+        assert_eq!(posted(&mut session), 0);
+        run(&mut session, &["click \"#notify-test\"", "wait 300"]);
+        assert_eq!(posted(&mut session), 1);
+
+        run(&mut session, &["click \"#notify-on\"", "wait 300"]);
+        assert!(!switched_on(&mut session));
+        assert!(!shown(&mut session, "notify-test"));
+    }
+
+    #[test]
+    fn a_refusal_of_the_system_leaves_notifications_off_and_says_so() {
+        let mut session = alerts(&["--demo", "--notifications=denied"]);
+        run(&mut session, &["click \"#notify-on\"", "wait 300"]);
+
+        assert!(!switched_on(&mut session));
+        assert!(shown(&mut session, "notify-open-settings"));
+        assert!(!shown(&mut session, "notify-test"));
+        assert_eq!(
+            text_of(&mut session, "notify-state"),
+            text::NOTIFY_DENIED.get()
+        );
+    }
+
+    #[test]
+    fn notifications_cannot_be_turned_on_where_there_are_none() {
+        let mut session = alerts(&["--demo", "--notifications=unavailable"]);
+        run(&mut session, &["click \"#notify-on\"", "wait 300"]);
+
+        assert!(!switched_on(&mut session));
+        assert_eq!(
+            text_of(&mut session, "notify-state"),
+            text::NOTIFY_UNAVAILABLE.get()
+        );
+    }
+
     #[test]
     fn the_bar_says_when_the_hub_is_out_of_reach() {
         let mut session = open_with(&["--demo", "--signed-out"]);
@@ -700,6 +929,60 @@ mod tests {
         check(&mut session, "#page-title", None);
         run(&mut session, &["size 390 844", "wait 300"]);
         check(&mut session, "#page-title", None);
+    }
+
+    /// Dragging the edge of a side panel resizes it within its limits, far
+    /// enough closes it, and opening it again brings the last width back.
+    #[test]
+    fn the_side_panels_resize_and_close_by_their_edge() {
+        let rect = |session: &mut Session<Niuma>, id: &str| {
+            let doc = session.app().ui();
+            let node = doc.get_element_by_id(id).expect(id);
+            doc.rect(node).raw()
+        };
+        let drag = |session: &mut Session<Niuma>, id: &str, by: f32| {
+            let at = rect(session, id).center();
+            let (down, over) = (
+                format!("down {} {}", at.x, at.y),
+                format!("move {} {}", at.x + by, at.y),
+            );
+            run(session, &[&down, &over, "up", "wait 400"]);
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+
+        let mut session = open();
+        let width = rect(&mut session, "side").w;
+        drag(&mut session, "side-grip", 60.0);
+        assert!(near(rect(&mut session, "side").w, width + 60.0));
+        drag(&mut session, "side-grip", 900.0);
+        let widest = rect(&mut session, "side").w;
+        assert!(widest < 500.0, "{widest}");
+        drag(&mut session, "side-grip", 60.0 + width - widest);
+        drag(&mut session, "side-grip", -width);
+        let side = rect(&mut session, "side");
+        assert!(side.x + side.w <= 0.5, "the sidebar is out of the window");
+        run(&mut session, &["click \"#toggle-sidebar\"", "wait 400"]);
+        let side = rect(&mut session, "side");
+        assert!(near(side.x, 0.0) && near(side.w, width + 60.0));
+        run(&mut session, &["dblclick \"#side-grip\"", "wait 400"]);
+        assert!(near(rect(&mut session, "side").w, width));
+
+        run(&mut session, &["click \"#row-T-0012\"", "wait 400"]);
+        let (facts, head) = (
+            rect(&mut session, "task-side").w,
+            rect(&mut session, "task-actions").w,
+        );
+        drag(&mut session, "facts-grip", -40.0);
+        assert!(near(rect(&mut session, "task-side").w, facts + 40.0));
+        assert!(near(rect(&mut session, "task-actions").w, head - 40.0));
+        run(&mut session, &["click \"#toggle-facts\"", "wait 400"]);
+        assert!(near(rect(&mut session, "task-side").w, 0.0));
+        assert!(rect(&mut session, "task-actions").w > head);
+        // Another task's page opens the way this one was left.
+        run(&mut session, &["click \"#row-T-0014\"", "wait 400"]);
+        assert!(near(rect(&mut session, "task-side").w, 0.0));
+        run(&mut session, &["click \"#toggle-facts\"", "wait 400"]);
+        assert!(near(rect(&mut session, "task-side").w, facts + 40.0));
     }
 
     #[test]

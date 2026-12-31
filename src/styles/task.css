@@ -110,13 +110,16 @@
 /* the task page: standing and actions, the facts beside them, then the rest */
 .task-page {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 248px;
-	column-gap: 24px;
+	grid-template-columns: minmax(0, 1fr) auto;
+	/* the panel beside them is as tall as the window: the rest is the second row's */
+	grid-template-rows: auto 1fr;
 	align-items: start;
 	width: 100%;
 	max-width: 1080px;
+	/* a short history leaves the composer at the bottom all the same */
+	min-height: 100%;
 	margin: 0 auto;
-	padding: 16px 24px 48px;
+	padding: 16px 24px 0;
 }
 
 .task-head {
@@ -171,15 +174,54 @@
 	min-width: 0;
 }
 
-/* they stay beside what scrolls; more of them than fit scroll by themselves */
-.task-facts {
+/* the panel of the facts stays beside what scrolls */
+.task-side {
 	position: sticky;
 	top: 16px;
 	grid-column: 2;
 	grid-row: 1 / span 2;
-	min-width: 0;
-	/* the window without the bar, the line about the hub and the room around */
-	max-height: calc(100vh - 126px);
+	width: var(--facts-w);
+	/* the window without the bar and the room around */
+	height: calc(100vh - 126px);
+	margin-left: 24px;
+	overflow: hidden;
+	transition:
+		width 0.24s var(--out),
+		margin-left 0.24s var(--out),
+		opacity 0.15s var(--ease),
+		visibility 0.24s;
+
+	> .grip {
+		left: 0;
+	}
+
+	> .grip::after {
+		left: 0;
+	}
+}
+
+.app.facts-hidden .task-side {
+	width: 0;
+	margin-left: 0;
+	opacity: 0;
+	visibility: hidden;
+}
+
+/* a held edge is where the pointer is */
+.app.resizing .task-side {
+	transition: opacity 0.15s var(--ease);
+}
+
+/* the kit has the sidebar's icon for the left side only */
+.facts-toggle svg {
+	transform: scaleX(-1);
+}
+
+/* as wide as the open panel, so that nothing wraps anew while it closes; more
+   facts than fit scroll by themselves */
+.task-facts {
+	width: var(--facts-w);
+	height: 100%;
 	overflow-y: auto;
 	scrollbar-width: thin;
 	padding: 4px 0 4px 16px;
@@ -220,11 +262,28 @@
 
 .task-fact-plain {
 	min-width: 0;
+
+	/* links stand in its place */
+	&:empty {
+		display: none;
+	}
 }
 
 #fact-branch .task-fact-plain {
 	font-family: var(--mono);
 	word-break: break-all;
+}
+
+.task-links {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+
+	&:empty {
+		display: none;
+	}
 }
 
 .task-link {
@@ -242,10 +301,11 @@
 .task-main {
 	grid-column: 1;
 	grid-row: 2;
+	align-self: stretch;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 20px;
+	gap: 16px;
 	padding-top: 20px;
 }
 
@@ -280,38 +340,110 @@
 	font-size: 12px;
 }
 
-/* the running session: its own scroll, which follows the newest entry */
-.task-transcript {
-	max-height: 56vh;
-	overflow-y: auto;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	padding: 8px;
-	border: 1px solid var(--l1);
-	border-radius: var(--r-card);
+/* the composer stays at the bottom while the history scrolls under it */
+.task-dock {
+	position: sticky;
+	bottom: 0;
+	z-index: 4;
+	margin-top: auto;
+	padding: 8px 0 16px;
+	background: linear-gradient(transparent, var(--bg-3) 24px);
 }
 
-.task-entries {
+/* the round button back to the newest entry floats over the last ones */
+.task-latest-dock {
+	position: absolute;
+	right: 0;
+	bottom: 100%;
+	left: 0;
+	z-index: 3;
 	display: flex;
-	flex-direction: column;
-	gap: 4px;
+	justify-content: center;
+	pointer-events: none;
+
+	.task-latest {
+		width: 28px;
+		height: 28px;
+		border-radius: 999px;
+		background: var(--pop-fill);
+		box-shadow:
+			0 0 0 0.5px var(--pop-edge),
+			0 6px 16px -5px rgb(0 0 0 / 26%);
+		color: var(--t2);
+		opacity: 0;
+		visibility: hidden;
+		transform: translateY(8px) scale(0.94);
+		transition:
+			opacity 0.18s var(--ease),
+			visibility 0.18s,
+			transform 0.28s var(--out),
+			color 0.12s var(--ease);
+
+		svg {
+			width: 14px;
+			height: 14px;
+		}
+
+		&.on {
+			opacity: 1;
+			visibility: visible;
+			transform: none;
+			backdrop-filter: var(--pop-filter);
+			pointer-events: auto;
+		}
+
+		&:hover {
+			color: var(--t1);
+		}
+
+		&.on:active {
+			transform: scale(0.96);
+		}
+	}
 }
 
-.task-entry {
+.task-history {
 	min-width: 0;
 }
 
-.task-prompt {
-	padding: 6px 8px;
-	border-radius: var(--r-ctl);
-	background: var(--fill-1);
+/* what happened, in order: messages, runs and the session in one column that
+   scrolls with the page */
+.task-entries {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
 }
 
-.task-prompt-text,
-.task-thought {
-	white-space: pre-wrap;
-	overflow-wrap: break-word;
+.task-entry,
+.task-run {
+	min-width: 0;
+}
+
+/* lines up with the text of the folds around it */
+.task-entry > .md,
+.task-run > .md {
+	padding: 4px 6px;
+}
+
+.task-run-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	padding: 2px 6px;
+	color: var(--t2);
+
+	.task-kind {
+		flex: none;
+	}
+
+	.task-target {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
 .task-notice {
@@ -319,7 +451,7 @@
 	font-size: 12px;
 }
 
-/* a head that opens: thoughts, tool calls and runs */
+/* a head that opens: thoughts and tool calls */
 .task-fold {
 	display: flex;
 	align-items: center;
@@ -338,6 +470,21 @@
 	&.quiet {
 		color: var(--t3);
 		font-size: 12px;
+	}
+
+	.task-added,
+	.task-removed {
+		flex: none;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.task-added {
+		color: light-dark(#0a7a45, #4cc38a);
+	}
+
+	.task-removed {
+		color: var(--bad);
 	}
 
 	svg {
@@ -383,11 +530,36 @@
 	flex-direction: column;
 	gap: 4px;
 	padding: 4px 8px 8px 27px;
+
+	&.quiet .md {
+		color: var(--t3);
+		font-size: 12px;
+	}
 }
 
-.task-thought {
+/* a command or a file in a fold is a detail, not a figure */
+.task-fold-body .md .code {
+	.code-head {
+		height: 28px;
+	}
+
+	pre {
+		max-height: 320px;
+		padding: 8px 14px 10px;
+	}
+}
+
+/* the end of a running command's output */
+.task-tail:not([hidden]) {
+	margin: 0 8px 4px 27px;
+	padding: 6px 8px;
+	overflow: hidden;
+	border-radius: var(--r-ctl);
+	background: var(--fill-1);
 	color: var(--t3);
+	font-family: var(--mono);
 	font-size: 12px;
+	white-space: pre;
 }
 
 .task-pre {
@@ -402,18 +574,39 @@
 	white-space: pre-wrap;
 	overflow-wrap: break-word;
 
-	.add {
-		color: light-dark(#0a7a45, #4cc38a);
-		background: light-dark(rgb(10 122 69 / 8%), rgb(76 195 138 / 10%));
-	}
-
-	.del {
-		color: var(--bad);
-		background: light-dark(rgb(200 50 40 / 8%), rgb(255 110 100 / 10%));
-	}
-
-	.hunk {
+	/* the colors a terminal gave its text */
+	.term-0,
+	.term-7,
+	.term-dim {
 		color: var(--t3);
+	}
+
+	.term-1 {
+		color: var(--bad);
+	}
+
+	.term-2 {
+		color: light-dark(#0a7a45, #4cc38a);
+	}
+
+	.term-3 {
+		color: light-dark(#8a5a00, #e0b050);
+	}
+
+	.term-4 {
+		color: light-dark(#1f5fc4, #7cb0ff);
+	}
+
+	.term-5 {
+		color: light-dark(#8a3fb0, #d09cf0);
+	}
+
+	.term-6 {
+		color: light-dark(#0b7285, #66c8d8);
+	}
+
+	.term-bold {
+		font-weight: 600;
 	}
 }
 
@@ -473,33 +666,29 @@
 	}
 }
 
-.task-composer-row {
-	display: flex;
-	align-items: flex-end;
-	gap: 6px;
+/* a run ends what is above it */
+.task-run {
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--l1);
+}
 
-	> :first-child {
-		flex: 1;
-		min-width: 0;
+.task-message {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px;
+
+	&.own {
+		padding: 8px 12px;
+		border-radius: var(--r-card);
+		background: var(--fill-1);
 	}
-}
 
-.task-run-list {
-	display: flex;
-	flex-direction: column;
-	border: 1px solid var(--l1);
-	border-radius: var(--r-card);
-	padding: 4px;
-}
-
-.task-run + .task-run {
-	border-top: 1px solid var(--l1);
-}
-
-.task-messages {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
+	&.system .md {
+		color: var(--t3);
+		font-size: 12px;
+	}
 }
 
 .task-message-head {
@@ -512,23 +701,41 @@
 	}
 }
 
-/* one column: the facts come between the standing and the history */
-@media (max-width: 999px) {
+/* one column, by the room the sidebar leaves: the facts come between the
+   standing and the history, and there is no panel to close */
+@container panel (width < 742px) {
 	.task-page {
 		grid-template-columns: minmax(0, 1fr);
-		padding: 12px 12px 32px;
+		grid-template-rows: auto auto 1fr;
+		padding: 12px 12px 0;
 	}
 
 	.task-head,
-	.task-facts,
+	.app .task-side,
 	.task-main {
 		grid-column: 1;
 		grid-row: auto;
 	}
 
-	.task-facts {
+	.app .task-side,
+	.app.facts-hidden .task-side {
 		position: static;
-		max-height: none;
+		width: auto;
+		height: auto;
+		margin-left: 0;
+		opacity: 1;
+		visibility: visible;
+		transition: none;
+	}
+
+	.task-side > .grip,
+	.page-actions .facts-toggle {
+		display: none;
+	}
+
+	.task-facts {
+		width: auto;
+		height: auto;
 		overflow-y: visible;
 		margin-top: 16px;
 		padding: 12px 0;

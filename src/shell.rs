@@ -20,7 +20,7 @@ use brayer::{
         SegmentedAction, Select, SelectOption, TextArea, TextAreaHandle, TextField, Theme,
         ToastLevel, toast_level,
     },
-    ui::{Document, EventKind, Handle, Key, NodeId, Tag, ui},
+    ui::{Document, EventKind, Handle, Key, NodeId, Tag, css::Length, ui},
     window::{Wake, system::Notification},
 };
 use jiff::{SignedDuration, Timestamp, civil, tz::TimeZone};
@@ -29,12 +29,18 @@ use niuma_core::{
     TaskState, TaskView, rest,
     store::{is_slug, slugify},
 };
+use niuma_github::{DiffLayout, Repo, Source as GitHubSource, Target};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    access::{Access, Alerts, Permission},
     feed::PickFiles,
-    notify::Notifier,
+    github::Split,
+    lightbox,
+    markdown::CommitLink,
+    notify::{self, Notifier},
     pages::{self, Ctx, Mode, Page, View, board::Grouping, settings::Section},
+    panels::{self, Panel, Resize},
     state::{self, Backend, Changes, Command, Connection, Group, Message, Store},
     text,
     ui::{
@@ -63,6 +69,10 @@ pub enum Intent {
     Back,
     Forward,
     ToggleSidebar,
+    /// Shows or hides what is known of a task beside its page.
+    ToggleFacts,
+    /// What the grip on a panel's edge asks for.
+    Resize(Panel, Resize),
     CloseDrawer,
     Palette,
     /// With the project the dialog starts on: a slug, empty for none, or what
@@ -85,17 +95,60 @@ pub enum Intent {
     Ask(Box<Command>),
     /// Updates the page again, after it changed something of its own.
     Redraw,
-    /// Opens an address in the system's browser.
+    /// Opens an address: a page of GitHub beside this one, any other in the
+    /// system's browser.
     OpenUrl(String),
+    /// Opens an address in the system's browser.
+    Browse(String),
+    /// Opens a commit a text names by its hash alone, with the task and the
+    /// project the text belongs to.
+    OpenCommit {
+        link: CommitLink,
+        task: Option<String>,
+        project: Option<String>,
+    },
+    CloseGitHub,
+    /// Gives GitHub all the room, or the page its part back.
+    ExpandGitHub,
+    /// GitHub shows another page, or knows its title now.
+    GitHubChanged,
+    /// Diffs are to be drawn this way, also the next time.
+    GitHubDiff(DiffLayout),
     /// Lets the owner choose files for the composer at this node.
     PickFiles(NodeId),
     /// Opens what the clicked notification with this id is about.
     OpenNotification(String),
+    /// Turns the notifications of this machine on, which may ask the owner for
+    /// the system's permission, or off.
+    Notifications(bool),
+    TestNotification,
+    /// Opens the system's settings of this app's notifications.
+    NotificationSettings,
+}
+
+/// Asks for an address in the system's browser, from where a link is.
+pub struct Browse(pub String);
+
+/// The attribute with the id of the task (or card) what is in an element is
+/// about, and the one with its project.
+pub const ABOUT_TASK: &str = "data-about-task";
+pub const ABOUT_PROJECT: &str = "data-about-project";
+
+/// Says on `node` which work what is in it is about; the page's own when it
+/// does not say.
+pub fn set_about(doc: &mut Document, node: NodeId, task: Option<&str>, project: Option<&str>) {
+    for (name, about) in [(ABOUT_TASK, task), (ABOUT_PROJECT, project)] {
+        match about {
+            Some(about) => doc.set_attr(node, name, about.to_owned()),
+            None => doc.remove_attr(node, name),
+        }
+    }
 }
 
 /// What only the window can ask of the system.
 pub enum Request {
     Notify(Notification),
+    NotificationSettings,
     OpenUrl(String),
     /// Answered with `Incoming::Paths` on the node.
     PickFiles(NodeId),
@@ -124,6 +177,12 @@ pub enum ThemeChoice {
 struct Prefs {
     theme: ThemeChoice,
     sidebar_hidden: bool,
+    facts_hidden: bool,
+    /// The widths the panels were dragged to; none is the default.
+    sidebar_width: Option<f32>,
+    facts_width: Option<f32>,
+    github_width: Option<f32>,
+    github_diff: DiffLayout,
     folded: BTreeSet<String>,
     read: BTreeMap<String, Timestamp>,
     /// The language of the settings last heard, for the next first frame.
@@ -134,6 +193,8 @@ struct Prefs {
     views: BTreeMap<String, Mode>,
     /// How the overview's board makes its columns.
     board: Grouping,
+    /// Whether the owner turned notifications on for this machine.
+    notifications: bool,
 }
 
 impl Prefs {
@@ -152,6 +213,23 @@ impl Prefs {
         let part = path.with_extension("part");
         std::fs::write(&part, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(part, path)
+    }
+
+    /// Whether a panel was closed; GitHub starts closed every time.
+    fn hidden(&mut self, panel: Panel) -> Option<&mut bool> {
+        match panel {
+            Panel::Sidebar => Some(&mut self.sidebar_hidden),
+            Panel::Facts => Some(&mut self.facts_hidden),
+            Panel::GitHub => None,
+        }
+    }
+
+    fn width(&mut self, panel: Panel) -> &mut Option<f32> {
+        match panel {
+            Panel::Sidebar => &mut self.sidebar_width,
+            Panel::Facts => &mut self.facts_width,
+            Panel::GitHub => &mut self.github_width,
+        }
     }
 }
 
@@ -201,6 +279,8 @@ impl Frame {
         backend: Box<dyn Backend>,
         prefs: Option<PathBuf>,
         language: Language,
+        access: Access,
+        github: GitHubSource,
     ) -> Self {
         Self(Rc::new_cyclic(|hub| Hub {
             shell: RefCell::new(Shell::mount(
@@ -209,13 +289,24 @@ impl Frame {
                 backend,
                 prefs,
                 language,
+                access,
+                github,
             )),
             queue: RefCell::default(),
         }))
     }
 
     pub fn connect(&self, wake: Wake) {
-        self.0.shell.borrow_mut().backend.connect(wake);
+        let mut shell = self.0.shell.borrow_mut();
+        shell.access.connect(wake.clone());
+        shell.split.connect(wake.clone());
+        shell.wake = Some(wake.clone());
+        shell.backend.connect(wake);
+    }
+
+    /// The owner is back, maybe from the system's settings.
+    pub fn focused(&self) {
+        self.0.shell.borrow().access.refresh();
     }
 
     /// Takes what the window has to ask of the system.
@@ -264,7 +355,11 @@ impl Frame {
 
     /// Applies what the backend queued before it woke the window.
     pub fn refresh(&self, doc: &mut Document) {
-        self.0.shell.borrow_mut().pump(doc);
+        {
+            let mut shell = self.0.shell.borrow_mut();
+            shell.pump(doc);
+            shell.split.refresh(doc);
+        }
         self.0.drain(doc);
     }
 }
@@ -278,6 +373,7 @@ struct Nodes {
     bar_page: NodeId,
     offline: NodeId,
     view: NodeId,
+    main: NodeId,
 }
 
 /// The fields of the open dialog.
@@ -317,14 +413,21 @@ struct Shell {
     view: Box<dyn View>,
     nodes: Nodes,
     sidebar: Sidebar,
+    split: Split,
+    /// Where the split asks GitHub.
+    github: GitHubSource,
+    wake: Option<Wake>,
     palette: PaletteHandle,
     entries: Entries,
     dialog: Option<(DialogHandle, Form)>,
+    /// The width the held edge of a panel was dragged to, before any limit.
+    dragged: Option<f32>,
     /// The task whose transcript is watched.
     watched: Option<String>,
     /// The cards that waited at the last status; none before the first.
     cards: Option<BTreeSet<String>>,
     notifier: Notifier,
+    access: Access,
     requests: Vec<Request>,
 }
 
@@ -335,9 +438,11 @@ impl Shell {
         backend: Box<dyn Backend>,
         prefs_path: Option<PathBuf>,
         language: Language,
+        access: Access,
+        github: GitHubSource,
     ) -> Self {
         let mut store = Store::default();
-        let (prefs, unreadable) = match prefs_path.as_deref().map(Prefs::load) {
+        let (mut prefs, unreadable) = match prefs_path.as_deref().map(Prefs::load) {
             Some(Ok(prefs)) => (prefs, None),
             Some(Err(error)) => (Prefs::default(), Some(error)),
             None => (Prefs::default(), None),
@@ -355,6 +460,29 @@ impl Shell {
             opens.send(doc, Intent::OpenUrl(open.href.clone()));
             true
         });
+        let browses = link.clone();
+        doc.on_action::<Browse>(body, move |doc, browse| {
+            browses.send(doc, Intent::Browse(browse.0.clone()));
+            true
+        });
+        let commits = link.clone();
+        doc.on_action::<CommitLink>(body, move |doc, link| {
+            let held = |name: &str| {
+                let holder = doc.closest(link.node, &format!("[{name}]"))?;
+                Some(doc.attr(holder, name)?.text()?.into_owned())
+            };
+            let (task, project) = (held(ABOUT_TASK), held(ABOUT_PROJECT));
+            let link = link.clone();
+            commits.send(
+                doc,
+                Intent::OpenCommit {
+                    link,
+                    task,
+                    project,
+                },
+            );
+            true
+        });
         let picks = link.clone();
         doc.on_action::<PickFiles>(body, move |doc, pick| {
             picks.send(doc, Intent::PickFiles(pick.0));
@@ -363,9 +491,14 @@ impl Shell {
 
         let app = element(doc, body, Tag::Div, "app");
         doc.set_attr(app, "id", "app");
-        doc.toggle_class(app, "side-hidden", prefs.sidebar_hidden);
+        for panel in Panel::ALL {
+            set_width(doc, app, panel, *prefs.width(panel));
+            let hidden = prefs.hidden(panel).is_none_or(|hidden| *hidden);
+            doc.toggle_class(app, panel.hidden_class(), hidden);
+        }
         let entries = Entries::default();
         let (nodes, sidebar, palette) = build(doc, &link, app, &entries);
+        let split = Split::mount(doc, nodes.main, &link, github.clone(), prefs.github_diff);
 
         let page = Page::Overview(prefs.overview);
         let mounted = pages::mount(doc, &page, nodes.bar_page, nodes.view, &link);
@@ -391,12 +524,17 @@ impl Shell {
             view: mounted,
             nodes,
             sidebar,
+            split,
+            github,
+            wake: None,
             palette,
             entries,
             dialog: None,
+            dragged: None,
             watched: None,
             cards: None,
             notifier: Notifier::new(now),
+            access,
             requests: Vec::new(),
         };
         shell.history_buttons(doc);
@@ -437,13 +575,39 @@ impl Shell {
             self.render(doc, changes);
             self.store.failure = None;
         }
+        self.hear_access(doc);
         if changes.any(Changes::STATUS | Changes::FEED | Changes::SETTINGS) {
             let told = self
                 .notifier
                 .collect(&self.store, doc.window_focused(), self.now);
-            self.requests.extend(told.into_iter().map(Request::Notify));
+            // What arrives while they are off is passed over, not kept.
+            if self.alerts().on {
+                self.requests.extend(told.into_iter().map(Request::Notify));
+            }
         }
         self.schedule(doc);
+    }
+
+    fn alerts(&self) -> Alerts {
+        let permission = self.access.permission();
+        Alerts {
+            on: self.prefs.notifications
+                && matches!(permission, Permission::Granted | Permission::Unknown),
+            asking: self.access.asking(),
+            permission,
+        }
+    }
+
+    /// Takes what the system said about notifications.
+    fn hear_access(&mut self, doc: &mut Document) {
+        if !self.access.take_changed() {
+            return;
+        }
+        if let Some(granted) = self.access.take_answer() {
+            self.prefs.notifications = granted;
+            self.save(doc);
+        }
+        self.render(doc, Changes::default());
     }
 
     /// Speaks the language of the settings once they are here, and remembers
@@ -480,6 +644,7 @@ impl Shell {
             .focused()
             .and_then(|node| doc.attr(node, "id")?.text().map(Cow::into_owned));
 
+        lightbox::close(doc);
         self.palette.close(doc);
         doc.remove(self.palette.root());
         self.dialog = None;
@@ -487,8 +652,24 @@ impl Shell {
             doc.remove(child);
         }
         let more = std::mem::take(&mut self.sidebar.more);
+        let beside = self.split.target();
         (self.nodes, self.sidebar, self.palette) = build(doc, &self.link, app, &self.entries);
         self.sidebar.more = more;
+        self.split = Split::mount(
+            doc,
+            self.nodes.main,
+            &self.link,
+            self.github.clone(),
+            self.prefs.github_diff,
+        );
+        if let Some(wake) = &self.wake {
+            self.split.connect(wake.clone());
+        }
+        if let Some(target) = beside {
+            self.split.open(doc, target);
+            let expanded = doc.has_class(app, "github-expanded");
+            self.split.show_expanded(doc, expanded);
+        }
         self.show(doc);
 
         doc.after_layout(app, move |doc| {
@@ -594,6 +775,7 @@ impl Shell {
             store: &self.store,
             now: self.now,
             grouping: self.prefs.board,
+            alerts: self.alerts(),
         };
         self.view.update(doc, &ctx, changes);
         if self.palette.is_open(doc) && !changes.is_empty() {
@@ -623,13 +805,69 @@ impl Shell {
         match intent {
             Intent::Ask(command) => self.backend.send(*command),
             Intent::Redraw => self.render(doc, Changes::default()),
-            Intent::OpenUrl(url) => self.request(doc, Request::OpenUrl(url)),
+            Intent::OpenUrl(url) => match Target::parse(&url) {
+                Some(target) => self.open_github(doc, target),
+                None => self.request(doc, Request::OpenUrl(url)),
+            },
+            Intent::Browse(url) => self.request(doc, Request::OpenUrl(url)),
+            Intent::OpenCommit {
+                link,
+                task,
+                project,
+            } => {
+                let mut repos = self
+                    .repos_of(&link, task.as_deref(), project.as_deref())
+                    .into_iter();
+                match repos.next() {
+                    Some(repo) => {
+                        let target = Target::Commit {
+                            repo,
+                            sha: link.sha,
+                            others: repos.collect(),
+                        };
+                        self.open_github(doc, target);
+                    }
+                    None => toast_level(
+                        doc,
+                        ToastLevel::Info,
+                        text::COMMIT_NOWHERE.get(),
+                        text::COMMIT_NOWHERE_NOTE.get(),
+                    ),
+                }
+            }
+            Intent::CloseGitHub => self.close_github(doc),
+            Intent::ExpandGitHub => {
+                let expanded = !doc.has_class(self.nodes.app, "github-expanded");
+                doc.toggle_class(self.nodes.app, "github-expanded", expanded);
+                self.split.show_expanded(doc, expanded);
+            }
+            Intent::GitHubChanged => self.split.name(doc),
+            Intent::GitHubDiff(diff) => {
+                self.prefs.github_diff = diff;
+                self.save(doc);
+            }
             Intent::PickFiles(node) => self.request(doc, Request::PickFiles(node)),
             Intent::OpenNotification(id) => {
                 if let Some(page) = self.notifier.target(&id) {
                     self.open(doc, page);
                 }
             }
+            Intent::Notifications(true) => {
+                self.access.ask();
+                self.render(doc, Changes::default());
+                self.hear_access(doc);
+            }
+            Intent::Notifications(false) => {
+                self.access.cancel();
+                self.prefs.notifications = false;
+                self.save(doc);
+                self.render(doc, Changes::default());
+            }
+            Intent::TestNotification => {
+                let test = notify::test(self.now);
+                self.request(doc, Request::Notify(test));
+            }
+            Intent::NotificationSettings => self.request(doc, Request::NotificationSettings),
             Intent::Open(page) => self.open(doc, page),
             Intent::Visit(project) => {
                 let page = match project {
@@ -673,11 +911,11 @@ impl Shell {
                     let open = doc.has_class(self.nodes.app, "drawer-open");
                     doc.toggle_class(self.nodes.app, "drawer-open", !open);
                 } else {
-                    self.prefs.sidebar_hidden = !self.prefs.sidebar_hidden;
-                    doc.toggle_class(self.nodes.app, "side-hidden", self.prefs.sidebar_hidden);
-                    self.save(doc);
+                    self.toggle_panel(doc, Panel::Sidebar);
                 }
             }
+            Intent::ToggleFacts => self.toggle_panel(doc, Panel::Facts),
+            Intent::Resize(panel, resize) => self.resize(doc, panel, resize),
             Intent::CloseDrawer => self.close_drawer(doc),
             Intent::Palette => {
                 if !self.palette.is_open(doc) {
@@ -712,6 +950,118 @@ impl Shell {
                 self.apply_theme(doc);
                 self.save(doc);
             }
+        }
+    }
+
+    /// Where the commit of `link` may be, likeliest first: the repositories
+    /// linked next to it, those of its task and of its project, then the
+    /// others its text links to. A text that leads to none may be about any
+    /// project.
+    fn repos_of(&self, link: &CommitLink, task: Option<&str>, project: Option<&str>) -> Vec<Repo> {
+        let (page_task, page_project) = match &self.page {
+            Page::Task(id) => (Some(id.as_str()), None),
+            Page::Project(slug, _) => (None, Some(slug.as_str())),
+            _ => (None, None),
+        };
+        // What a message is about may be a card, which is no task.
+        let task = [task, page_task]
+            .into_iter()
+            .flatten()
+            .find_map(|id| self.store.task(id));
+        let project = task
+            .and_then(|task| task.project.as_deref())
+            .or(project)
+            .or(page_project)
+            .and_then(|slug| self.store.project(slug));
+
+        let of_task = task.into_iter().flat_map(|task| {
+            let thread = task
+                .thread_key
+                .as_deref()
+                .and_then(|key| key.split_once('#'));
+            [task.repo.as_deref(), thread.map(|(repo, _)| repo)]
+        });
+        let of_project = project.into_iter().flat_map(|project| &project.repos);
+        let known = of_task
+            .flatten()
+            .chain(of_project.map(String::as_str))
+            .filter_map(Repo::parse);
+        let mut found = Vec::new();
+        let mut add = |repo: Repo| {
+            if !found.iter().any(|held: &Repo| held.is_same(&repo)) {
+                found.push(repo);
+            }
+        };
+        link.near.iter().cloned().for_each(&mut add);
+        known.for_each(&mut add);
+        link.far.iter().cloned().for_each(&mut add);
+        if found.is_empty() {
+            let all = self.store.projects.iter().flat_map(|p| &p.repos);
+            found.extend(all.filter_map(|repo| Repo::parse(repo)));
+        }
+        found
+    }
+
+    /// Shows a page of GitHub beside the page.
+    fn open_github(&mut self, doc: &mut Document, target: Target) {
+        self.close_drawer(doc);
+        doc.remove_class(self.nodes.app, Panel::GitHub.hidden_class());
+        self.split.open(doc, target);
+    }
+
+    fn close_github(&mut self, doc: &mut Document) {
+        let app = self.nodes.app;
+        doc.add_class(app, Panel::GitHub.hidden_class());
+        doc.remove_class(app, "github-expanded");
+        self.split.show_expanded(doc, false);
+        // Its pictures go with it.
+        lightbox::close(doc);
+        self.split.close(doc);
+        // The drag that closed it left it at its narrowest.
+        set_width(doc, app, Panel::GitHub, self.prefs.github_width);
+    }
+
+    fn toggle_panel(&mut self, doc: &mut Document, panel: Panel) {
+        let Some(hidden) = self.prefs.hidden(panel) else {
+            self.close_github(doc);
+            return;
+        };
+        *hidden = !*hidden;
+        let hidden = *hidden;
+        if !hidden {
+            // The drag that closed it left it at its narrowest.
+            set_width(doc, self.nodes.app, panel, *self.prefs.width(panel));
+        }
+        doc.toggle_class(self.nodes.app, panel.hidden_class(), hidden);
+        self.save(doc);
+    }
+
+    fn resize(&mut self, doc: &mut Document, panel: Panel, resize: Resize) {
+        let app = self.nodes.app;
+        if let Resize::To(width) = resize {
+            self.dragged = Some(width);
+            doc.add_class(app, "resizing");
+            doc.toggle_class(app, panel.closing_class(), panel.closes_at(width));
+            set_width(doc, app, panel, Some(width));
+            return;
+        }
+        let dragged = self.dragged.take();
+        doc.remove_class(app, "resizing");
+        doc.remove_class(app, panel.closing_class());
+        match (resize, dragged) {
+            (Resize::End, Some(width)) if panel.closes_at(width) => {
+                self.toggle_panel(doc, panel);
+            }
+            (Resize::End, Some(width)) => {
+                *self.prefs.width(panel) = Some(panel.width(Some(width)));
+                self.save(doc);
+            }
+            (Resize::Reset, _) => {
+                *self.prefs.width(panel) = None;
+                set_width(doc, app, panel, None);
+                self.save(doc);
+            }
+            _ => set_width(doc, app, panel, *self.prefs.width(panel)),
         }
     }
 
@@ -1244,6 +1594,12 @@ impl Shell {
     }
 }
 
+/// Draws `panel` as wide as `wanted`, within its limits.
+fn set_width(doc: &mut Document, app: NodeId, panel: Panel, wanted: Option<f32>) {
+    doc.style(app)
+        .var(panel.variable(), Length::Px(panel.width(wanted)));
+}
+
 /// The frame's elements inside `app`, and its palette, in the language now set.
 fn build(
     doc: &mut Document,
@@ -1254,7 +1610,7 @@ fn build(
     let (mut scrim, mut side) = (NodeId::default(), NodeId::default());
     let (mut toggle, mut bar_nav) = (NodeId::default(), NodeId::default());
     let (mut bar_page, mut view) = (NodeId::default(), NodeId::default());
-    let mut offline = NodeId::default();
+    let (mut offline, mut main) = (NodeId::default(), NodeId::default());
     ui!(retain doc, app =>
         <div id="scrim" class="scrim" ref={&mut scrim}/>
     );
@@ -1262,7 +1618,7 @@ fn build(
         <aside id="side" class="side" ref={&mut side}/>
     );
     ui!(retain doc, app =>
-        <main class="main">
+        <main class="main" ref={&mut main}>
             <section class="panel">
                 <header class="bar">
                     <div class="bar-menu" ref={&mut toggle}/>
@@ -1309,6 +1665,7 @@ fn build(
     on_click(doc, scrim, link, Intent::CloseDrawer);
 
     let sidebar = Sidebar::mount(doc, side, link);
+    panels::mount_grip(doc, side, link, Panel::Sidebar);
     let body = doc.body();
     let palette = Palette::new(Source {
         entries: entries.clone(),
@@ -1329,6 +1686,7 @@ fn build(
         bar_page,
         offline,
         view,
+        main,
     };
     (nodes, sidebar, palette)
 }

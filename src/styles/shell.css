@@ -18,10 +18,66 @@
 .main {
 	flex: 1;
 	min-width: 0;
+	position: relative;
 	display: flex;
-	flex-direction: column;
 	padding: 8px 8px 8px 0;
 	app-region: drag;
+	transition: padding-left 0.24s var(--out);
+}
+
+.side {
+	transition: margin-left 0.24s var(--out), opacity 0.15s var(--ease), visibility 0.24s;
+}
+
+/* closed, it lies left of the window; the panel takes its room */
+.app.side-hidden .side {
+	margin-left: calc(-1 * var(--side-w));
+	visibility: hidden;
+}
+
+/* letting go of the edge here closes the panel */
+.app.side-closing .side,
+.app.facts-closing .task-side {
+	opacity: 0.4;
+}
+
+/* the edge of a side panel: 7px to hold, a line of 1px to see */
+.grip {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	z-index: 6;
+	width: 7px;
+	cursor: col-resize;
+	app-region: no-drag;
+
+	&::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 3px;
+		width: 1px;
+		background: transparent;
+		transition: background 0.15s var(--ease);
+	}
+
+	&:focus-visible {
+		outline: none;
+	}
+
+	&:hover::after,
+	&:focus-visible::after,
+	&.dragging::after {
+		background: var(--accent-ring);
+	}
+}
+
+/* over the panel's border, clear of its round corners */
+.side > .grip {
+	top: 20px;
+	right: -4px;
+	bottom: 20px;
 }
 
 .app.side-hidden,
@@ -33,7 +89,6 @@
 	}
 }
 
-.app.side-hidden .side,
 .app.signed-out .side,
 .app.signed-out .bar-menu,
 .app.signed-out .bar-nav {
@@ -41,7 +96,10 @@
 }
 
 .panel {
+	container-type: inline-size;
+	container-name: panel;
 	flex: 1;
+	min-width: 0;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
@@ -74,6 +132,10 @@
 .bar-menu,
 .app.signed-out .bar-page {
 	margin-left: var(--lights);
+}
+
+.bar-menu {
+	transition: margin-left 0.24s var(--out);
 }
 
 /* The window's buttons where the system draws none (Linux, Windows): at the
@@ -201,6 +263,7 @@ html.inactive {
 		left: 0;
 		z-index: 20;
 		width: 280px;
+		margin-left: 0;
 		background: var(--bg-2);
 		border-right: 1px solid var(--l1);
 		visibility: hidden;
@@ -210,7 +273,11 @@ html.inactive {
 
 	/* hiding it on a wide window says nothing about the drawer */
 	.app.side-hidden:not(.signed-out) .side {
-		display: flex;
+		margin-left: 0;
+	}
+
+	.side > .grip {
+		display: none;
 	}
 
 	.app.drawer-open .side {
@@ -224,5 +291,14 @@ html.inactive {
 		inset: 0;
 		z-index: 10;
 		background: rgb(0 0 0 / 30%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.main,
+	.bar-menu,
+	.app .side,
+	.app .task-side {
+		transition: none;
 	}
 }

@@ -707,11 +707,7 @@ impl View for ProjectSettings {
         form::set_options(doc, parts.member, &members);
         parts.runtimes.items(
             doc,
-            status
-                .runtimes
-                .iter()
-                .map(|r| (r.id.clone(), r.name.clone()))
-                .collect(),
+            crate::agent::offered(&status.runtimes, &project.runtimes),
         );
         let machines: Vec<&str> = status.hosts.iter().map(|h| h.name.as_str()).collect();
         form::show(doc, parts.hosts, !machines.is_empty());

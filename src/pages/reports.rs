@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     markdown::Markdown,
-    shell::{Intent, Link},
+    shell::{Intent, Link, set_about},
     state::{Changes, Command, FileInfo},
     text,
     ui::{self, Keyed, Shown, StateView, element, page_header, text_element},
@@ -259,6 +259,7 @@ impl Inner {
             doc.set_attr(node, "hidden", true);
         }
         doc.set_attr(reader.loading, "hidden", false);
+        set_about(doc, reader.node, None, report.project.as_deref());
         reader.markdown.set(doc, "");
         doc.set_scroll(reader.node, 0.0, 0.0);
     }
@@ -274,6 +275,7 @@ impl Inner {
         set_copy(doc, reader.copy, content);
         doc.set_attr(reader.copy, "hidden", false);
         let task = origin(&report.stem, content);
+        set_about(doc, reader.node, task, report.project.as_deref());
         doc.set_attr(reader.open, "hidden", task.is_none());
         if let Some(id) = task {
             doc.set_attr(reader.open, "data-task", id.to_owned());
