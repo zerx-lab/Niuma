@@ -665,6 +665,7 @@ impl Actor {
             None => {
                 if let Some(session) = &mut self.session {
                     session.stream = None;
+                    self.set_connection(Connection::Offline);
                 }
             }
         }
@@ -1149,6 +1150,22 @@ mod tests {
             answer.len()
         );
         let _ = socket.write_all(response.as_bytes()).await;
+    }
+
+    /// Here rustls has every crypto provider the app's dependencies enable.
+    #[test]
+    fn a_stream_over_tls_reports_a_failed_handshake() {
+        let event = Runtime::new().expect("a runtime").block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+            let url = format!("https://{}", listener.local_addr().expect("bound"));
+            tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+            let mut stream = owner_stream(Hub::new(&url, None));
+            tokio::time::timeout(PATIENCE, stream.recv()).await
+        });
+        assert!(
+            matches!(event, Ok(Some(StreamEvent::Disconnected(_)))),
+            "{event:?}"
+        );
     }
 
     fn event(id: &str, second: i64, project: Option<&str>) -> HubEvent {
