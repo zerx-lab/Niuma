@@ -16,6 +16,7 @@
 }
 
 .split-frame {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
@@ -67,7 +68,7 @@
 
 /* all the room is GitHub's */
 .app.github-expanded {
-	.panel {
+	.tiles {
 		display: none;
 	}
 
@@ -120,6 +121,11 @@ html.csd {
 
 	#github-expand {
 		display: none;
+	}
+
+	/* it covers the page, so nothing else has the focus */
+	.app:not(.github-hidden, .on-github) .split-title {
+		color: var(--t1);
 	}
 }
 

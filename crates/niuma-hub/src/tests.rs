@@ -185,9 +185,9 @@ async fn a_reconnect_sends_the_watch_again() {
     let (listener, hub) = listen().await;
     let mut stream = owner_stream(hub);
     stream.send(ClientFrame::Watch {
-        task: Some("T-0001".to_owned()),
+        tasks: vec!["T-0001".to_owned(), "T-0002".to_owned()],
     });
-    let watch = r#"{"type":"watch","task":"T-0001"}"#;
+    let watch = r#"{"type":"watch","tasks":["T-0001","T-0002"]}"#;
 
     let mut first = soon(accept(&listener)).await;
     assert_eq!(soon(text(&mut first)).await, watch);

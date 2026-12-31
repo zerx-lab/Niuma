@@ -17,7 +17,7 @@ use niuma_core::{TaskState, TaskView};
 use super::{Ctx, Page, TASKS_PAGE, View};
 use crate::{
     shell::{Intent, Link},
-    state::{Changes, Command, Store, TaskQuery},
+    state::{Changes, Command, Store, TaskList, TaskQuery},
     text::{self, Text},
     ui::{
         Dot, Keyed, Shown, StateView, element, hold_text, project_dot, relative_time,
@@ -89,8 +89,8 @@ impl TaskRow {
         let when = element(doc, node, Tag::Span, "task-row-when");
         let link = link.clone();
         let id = id.to_owned();
-        doc.on(node, EventKind::Click, move |doc, _| {
-            link.send(doc, Intent::Open(Page::Task(id.clone())));
+        doc.on(node, EventKind::Click, move |doc, ev| {
+            link.go(doc, ev, Intent::Open(Page::Task(id.clone())));
         });
         let row = Self {
             dot,
@@ -480,13 +480,13 @@ impl View for Tasks {
         }
 
         let asked = self.asked.borrow();
-        let held = store.tasks.as_ref().filter(|(held, ..)| {
-            held.project == asked.query.project
-                && held.state == asked.query.state
-                && held.q == asked.query.q
-        });
         // Until the answer arrives the rows of the last one stay.
-        let Some((_, list, cursor)) = held else {
+        let Some(TaskList {
+            tasks: list,
+            next: cursor,
+            ..
+        }) = store.list(&asked.query)
+        else {
             if asked.shown.is_empty() {
                 doc.set_attr(self.empty, "hidden", false);
                 self.state.show(doc, Shown::Loading);

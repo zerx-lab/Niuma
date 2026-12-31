@@ -282,14 +282,22 @@ pre.auto-value {
 }
 
 .report-side {
+	position: relative;
 	flex: none;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	width: 280px;
+	width: var(--reports-w);
+	/* the report keeps room to be read in a narrow tile */
+	max-width: calc(100% - 240px);
 	min-height: 0;
 	padding: 8px;
 	border-right: 1px solid var(--l1);
+
+	/* over the border */
+	> .grip {
+		right: -4px;
+	}
 }
 
 .report-list {
@@ -389,7 +397,7 @@ pre.auto-value {
 	padding: 16px;
 }
 
-@media (max-width: 759px) {
+@container panel (width < 560px) {
 	.auto-item {
 		flex-wrap: wrap;
 	}
@@ -412,8 +420,13 @@ pre.auto-value {
 
 	.report-side {
 		width: 100%;
+		max-width: none;
 		max-height: 40vh;
 		border-right: 0;
 		border-bottom: 1px solid var(--l1);
+
+		> .grip {
+			display: none;
+		}
 	}
 }

@@ -1,5 +1,6 @@
-//! The panels at the sides of the window: how wide each may be, and the grip on
-//! its edge that resizes it. The shell keeps the widths and whether they show.
+//! The panels at the sides of the window and of its pages: how wide each may
+//! be, and the grip on its edge that resizes it. The shell keeps the widths and
+//! whether they show.
 
 use std::{cell::Cell, rc::Rc};
 
@@ -22,6 +23,9 @@ pub enum Panel {
     Facts,
     /// GitHub, at the right of the window.
     GitHub,
+    /// The list at the left of the reports page. It never closes: nothing else
+    /// leads to a report.
+    Reports,
 }
 
 /// What a grip asks of its panel.
@@ -38,7 +42,7 @@ pub enum Resize {
 }
 
 impl Panel {
-    pub const ALL: [Self; 3] = [Self::Sidebar, Self::Facts, Self::GitHub];
+    pub const ALL: [Self; 4] = [Self::Sidebar, Self::Facts, Self::GitHub, Self::Reports];
 
     /// The least, the default and the greatest width.
     const fn widths(self) -> [f32; 3] {
@@ -46,6 +50,7 @@ impl Panel {
             Self::Sidebar => [200.0, 248.0, 400.0],
             Self::Facts => [200.0, 248.0, 360.0],
             Self::GitHub => [360.0, 520.0, 1200.0],
+            Self::Reports => [160.0, 280.0, 560.0],
         }
     }
 
@@ -57,7 +62,7 @@ impl Panel {
 
     /// Whether an edge dragged to this width closes the panel when let go.
     pub fn closes_at(self, width: f32) -> bool {
-        width < self.widths()[0] / 2.0
+        self != Self::Reports && width < self.widths()[0] / 2.0
     }
 
     /// The variable on the frame that holds the width.
@@ -66,6 +71,7 @@ impl Panel {
             Self::Sidebar => "--side-w",
             Self::Facts => "--facts-w",
             Self::GitHub => "--github-w",
+            Self::Reports => "--reports-w",
         }
     }
 
@@ -75,6 +81,7 @@ impl Panel {
             Self::Sidebar => "side-hidden",
             Self::Facts => "facts-hidden",
             Self::GitHub => "github-hidden",
+            Self::Reports => "reports-hidden",
         }
     }
 
@@ -84,6 +91,7 @@ impl Panel {
             Self::Sidebar => "side-closing",
             Self::Facts => "facts-closing",
             Self::GitHub => "github-closing",
+            Self::Reports => "reports-closing",
         }
     }
 }
@@ -95,6 +103,7 @@ pub fn mount_grip(doc: &mut Document, node: NodeId, link: &Link, panel: Panel) {
         Panel::Sidebar => ("side-grip", text::RESIZE_SIDEBAR.get()),
         Panel::Facts => ("facts-grip", text::RESIZE_FACTS.get()),
         Panel::GitHub => ("github-grip", text::RESIZE_GITHUB.get()),
+        Panel::Reports => ("reports-grip", text::RESIZE_REPORTS.get()),
     };
     let grip = element(doc, node, Tag::Div, "grip");
     doc.set_attr(grip, "id", id);
@@ -104,7 +113,7 @@ pub fn mount_grip(doc: &mut Document, node: NodeId, link: &Link, panel: Panel) {
     doc.set_attr(grip, "tabindex", "0");
     // Which way the edge goes when the panel grows.
     let grows = match panel {
-        Panel::Sidebar => 1.0,
+        Panel::Sidebar | Panel::Reports => 1.0,
         Panel::Facts | Panel::GitHub => -1.0,
     };
 

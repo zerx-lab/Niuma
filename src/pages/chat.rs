@@ -35,4 +35,10 @@ impl View for Channel {
     fn update(&mut self, doc: &mut Document, ctx: &Ctx, changes: Changes) {
         self.0.update(doc, ctx, changes);
     }
+
+    fn reveal(&mut self, doc: &mut Document, card: Option<&str>) {
+        if let Some(card) = card {
+            self.0.reveal(doc, card);
+        }
+    }
 }

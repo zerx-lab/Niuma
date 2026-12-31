@@ -4,8 +4,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use jiff::Timestamp;
 use niuma_core::model::{
-    DeliveryOutcome, DeliveryView, Hook, HookCreated, HubEvent, InboxItem, NewMessage, Op, Project,
-    Settings, Status, TaskDetail, TaskState, TaskView,
+    DeliveryOutcome, DeliveryView, Hook, HookCreated, HubEvent, InboxItem, LookRequest, NewMessage,
+    Op, Project, Seen, Settings, Status, TaskDetail, TaskState, TaskView,
 };
 use reqwest::{
     Method, RequestBuilder,
@@ -459,6 +459,11 @@ impl Hub {
             .await
     }
 
+    /// Asks the machine that has a task's workspace for what is in it.
+    pub async fn look(&self, request: &LookRequest) -> Result<Seen> {
+        self.json(self.post("/api/look").json(request)).await
+    }
+
     pub async fn settings(&self) -> Result<Settings> {
         self.json(self.get("/api/settings")).await
     }
@@ -606,6 +611,12 @@ impl Hub {
             .post("/api/host/events")
             .json(&BTreeMap::from([("events", events)]));
         self.done(request).await
+    }
+
+    /// Answers the look `id` of an owner.
+    pub async fn answer_look(&self, id: &str, seen: &Seen) -> Result<()> {
+        let path = format!("/api/host/looks/{}", segment(id));
+        self.done(self.post(&path).json(seen)).await
     }
 
     pub async fn put_state(&self, status: &Status) -> Result<()> {

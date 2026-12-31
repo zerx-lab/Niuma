@@ -42,9 +42,9 @@
 	overflow: hidden;
 }
 
-/* On a phone the switch of views, and the line of the team's channel, take a
-   row of their own under the bar. */
-@media (max-width: 759px) {
+/* In a narrow panel the switch of views, and the line of the team's channel,
+   take a row of their own under the bar. */
+@container panel (width < 560px) {
 	.bar:has(.view-switch, .chat-about) {
 		flex-wrap: wrap;
 		row-gap: 6px;
@@ -126,7 +126,7 @@
 	overflow: auto;
 }
 
-@media (max-width: 759px) {
+@container panel (width < 560px) {
 	.settings {
 		flex-direction: column;
 	}

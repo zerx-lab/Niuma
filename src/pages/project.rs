@@ -78,6 +78,10 @@ impl ProjectPage {
 }
 
 impl View for ProjectPage {
+    fn reveal(&mut self, doc: &mut Document, card: Option<&str>) {
+        self.content.reveal(doc, card);
+    }
+
     fn update(&mut self, doc: &mut Document, ctx: &Ctx, changes: Changes) {
         let store = ctx.store;
         let loaded = store.loaded(Changes::PROJECTS);

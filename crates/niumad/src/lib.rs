@@ -14,6 +14,7 @@ pub mod github;
 pub mod home;
 pub mod inbox;
 pub mod judge;
+pub mod look;
 pub mod memory;
 pub mod queue;
 pub mod resources;

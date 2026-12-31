@@ -108,6 +108,8 @@ for WebSockets, media and hooks. Errors are `{"error": "<code>", "message": "<pl
 | `GET /api/deliveries?before=&limit=` | client | → `{deliveries: DeliveryView[]}` |
 | `POST /api/deliveries/<id>/replay` | client | → `DeliveryView`; 409 while it is queued |
 | `WS /api/stream` | client | receives `OwnerFrame`, sends `ClientFrame`; text `ping` → `pong` |
+| `POST /api/look` | client | `LookRequest` → `Seen`: what is in a task's workspace, asked of its machine over the socket and not stored; 503 `host_offline`, 504 `host_silent` after 20 s |
+| `POST /api/host/looks/<id>` | machine | `Seen`, the answer to a `HostFrame::Look` |
 | `WS /api/host/stream` | machine | receives `HostFrame`, sends `LiveFrame`; `ping` → `pong` |
 | `GET /api/host/inbox?after=<seq>` | primary | → `{items: InboxItem[]}`; everything up to `after` is dropped |
 | `POST /api/host/events` | machine | `{events: HubEvent[]}`, idempotent by id |

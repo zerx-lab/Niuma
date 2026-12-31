@@ -1,0 +1,39 @@
+# 分屏:左右、上下、和 GitHub 并排,聚焦标识,窄分屏,手机宽度
+size 1400 860
+click "#row-T-0012"
+wait 600
+key cmd+d
+wait 300
+shot split-right
+click "#card-D-0003"
+wait 400
+shot tasks-beside
+key cmd+shift+d
+wait 300
+click "#nav-chat"
+wait 400
+shot three
+key alt+cmd+ArrowLeft
+wait 300
+shot focus-left
+hover "#tile-1 #task-scroll"
+wheel 0 -200
+wait 200
+shot scrollbar
+key cmd+w
+wait 300
+key cmd+w
+wait 300
+shot closed
+size 1500 860
+click "#row-T-0012"
+wait 600
+click "#fact-issue .task-link"
+wait 800
+shot github-focused
+click "#tile-3 .task-standing"
+wait 300
+shot github-beside
+size 390 844
+wait 400
+shot phone

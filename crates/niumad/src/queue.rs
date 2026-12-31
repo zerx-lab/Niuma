@@ -22,7 +22,8 @@ use tokio::{process::Command, time::MissedTickBehavior};
 use tracing::warn;
 
 use crate::{
-    accounts::Pick, ask, ctx::Ctx, decisions, inbox, judge, routines, run, runtimes, status, tasks,
+    accounts::Pick, ask, ctx::Ctx, decisions, inbox, judge, look, routines, run, runtimes, status,
+    tasks,
 };
 
 const TICK: Duration = Duration::from_secs(30);
@@ -364,6 +365,9 @@ pub async fn run_loop(ctx: Arc<Ctx>) -> Result<()> {
                         | StreamEvent::Frame(HostFrame::Inbox | HostFrame::Files),
                     ) => ctx.nudge(),
                     Some(StreamEvent::Frame(HostFrame::Watch { tasks })) => ctx.runs.watch(tasks),
+                    Some(StreamEvent::Frame(HostFrame::Look { id, task, look })) => {
+                        tokio::spawn(look::answer(ctx.clone(), id, task, look));
+                    }
                     Some(StreamEvent::Disconnected(reason)) => {
                         warn!(reason, "hub stream lost");
                         // The next watch starts from a whole transcript.

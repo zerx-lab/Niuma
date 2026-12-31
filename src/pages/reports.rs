@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
     markdown::Markdown,
+    panels::{self, Panel},
     shell::{Intent, Link, set_about},
     state::{Changes, Command, FileInfo},
     text,
@@ -345,6 +346,7 @@ impl Reports {
         let none = text_element(doc, side, Tag::P, "auto-empty", text::REPORT_NO_MATCH.get());
         doc.set_attr(none, "id", "report-none");
         doc.set_attr(none, "hidden", true);
+        panels::mount_grip(doc, side, link, Panel::Reports);
 
         let node = element(doc, root, Tag::Div, "report-main");
         doc.set_attr(node, "id", "report-reader");
@@ -534,8 +536,7 @@ mod tests {
         doc.attr(node, "hidden").is_some()
     }
 
-    #[test]
-    fn opening_a_report_renders_it_and_leads_to_its_task() {
+    fn open() -> Session<Niuma> {
         let mut session = Session::<Niuma>::new(vec!["--demo".to_owned()]).expect("a GPU");
         let viewport = Viewport {
             width: 1200.0,
@@ -545,7 +546,48 @@ mod tests {
         session
             .open("niuma", PathBuf::new(), viewport, false, "")
             .expect("boots");
+        session
+    }
 
+    #[test]
+    fn dragging_the_edge_of_the_list_resizes_it_and_never_closes_it() {
+        let mut session = open();
+        run(&mut session, &["click \"#nav-reports\"", "wait 300"]);
+        // The box of the list with its edge, and the middle of the grip.
+        let measure = |session: &mut Session<Niuma>| {
+            let doc = session.app().ui();
+            let grip = doc.get_element_by_id("reports-grip").expect("a grip");
+            let side = doc.parent(grip).expect("the list");
+            let at = doc.rect(grip).raw().center();
+            (doc.rect(side).raw().w, at.x, at.y)
+        };
+        let drag = |session: &mut Session<Niuma>, by: f32| {
+            let (_, x, y) = measure(session);
+            let to = x + by;
+            for command in [
+                format!("move {x} {y}"),
+                "down".to_owned(),
+                format!("move {to} {y}"),
+                "up".to_owned(),
+                "wait 300".to_owned(),
+            ] {
+                run(session, &[&command]);
+            }
+        };
+        let (before, ..) = measure(&mut session);
+        drag(&mut session, 100.0);
+        let (wider, ..) = measure(&mut session);
+        assert!((wider - before - 100.0).abs() < 1.0, "{before} -> {wider}");
+        drag(&mut session, -600.0);
+        let (least, ..) = measure(&mut session);
+        assert!(least > 100.0 && least < before, "{least}");
+        run(&mut session, &["dblclick \"#reports-grip\"", "wait 300"]);
+        assert_eq!(measure(&mut session).0, before);
+    }
+
+    #[test]
+    fn opening_a_report_renders_it_and_leads_to_its_task() {
+        let mut session = open();
         run(
             &mut session,
             &[

@@ -14,6 +14,7 @@ use niuma_core::{HubEvent, LiveBlock, LiveEntry, PlanItem, PlanState, ToolStatus
 use super::{button, stamp};
 use crate::{
     agent::{logo, show_logo},
+    follow::{Away, Follow, Unfolded},
     markdown::{Markdown, fenced},
     output::{self, Form},
     pages::tasks::{member_name, runtime_name},
@@ -25,8 +26,6 @@ use crate::{
 
 /// Items drawn at once; asking for earlier ones adds as many.
 const WINDOW: usize = 200;
-/// How far from its end the page still counts as following it.
-const AT_END: f32 = 24.0;
 /// The lines of a running tool's output shown under it.
 const TAIL: usize = 6;
 
@@ -68,6 +67,7 @@ impl Fold {
         }));
         let held = inner.clone();
         doc.on(head, EventKind::Click, move |doc, _| {
+            doc.emit(head, Unfolded);
             let mut inner = held.borrow_mut();
             inner.open = !inner.open;
             doc.set_attr(
@@ -573,6 +573,11 @@ pub struct Happened<'a> {
 }
 
 impl<'a> Happened<'a> {
+    /// Whether anything did.
+    pub fn any(&self) -> bool {
+        self.running
+            || !(self.runs.is_empty() && self.messages.is_empty() && self.entries.is_empty())
+    }
     fn items(&self, zone: &TimeZone) -> Vec<Item<'a>> {
         let started = self.started.filter(|_| self.running);
         let last = self.entries.len().saturating_sub(1);
@@ -598,60 +603,38 @@ struct Window {
     limit: usize,
     /// The key of the first item drawn, which stays while the reader is up.
     first: Option<String>,
-    /// The newest items are wanted wherever the reader is.
-    jump: bool,
 }
 
-/// Brings the newest items back in sight at the next change.
+/// Brings the newest items back in sight.
 #[derive(Clone)]
-pub struct Jump(Rc<RefCell<Window>>);
+pub struct Jump {
+    window: Rc<RefCell<Window>>,
+    follow: Follow,
+}
 
 impl Jump {
-    pub fn to_end(&self) {
-        let mut window = self.0.borrow_mut();
-        window.limit = WINDOW;
-        window.jump = true;
+    pub fn to_end(&self, doc: &mut Document) {
+        self.window.borrow_mut().limit = WINDOW;
+        self.follow.pin(doc);
     }
 }
 
 pub struct Timeline {
     root: NodeId,
-    /// What scrolls: the whole page.
-    pane: NodeId,
     earlier: NodeId,
     list: NodeId,
     waiting: NodeId,
-    latest: NodeId,
     rows: Keyed<Row>,
-    window: Rc<RefCell<Window>>,
-}
-
-/// Whether `pane` is scrolled to its end.
-fn at_end(doc: &Document, pane: NodeId) -> bool {
-    doc.node(pane).scroll.y >= doc.max_scroll(pane).y - AT_END
-}
-
-/// Scrolls `pane` to its end once what changed is laid out.
-fn scroll_to_end(doc: &mut Document, pane: NodeId) {
-    doc.after_layout(pane, move |doc| {
-        let end = doc.max_scroll(pane).y;
-        doc.set_scroll(pane, 0.0, end);
-    });
-}
-
-/// Keeps the end of `pane` in sight while something under it grows.
-pub fn hold_end(doc: &mut Document, pane: NodeId) {
-    if at_end(doc, pane) {
-        scroll_to_end(doc, pane);
-    }
+    jump: Jump,
 }
 
 impl Timeline {
-    /// `dock` floats over the end of `pane` and holds the way back to it.
+    /// `follow` is that of the page around it; `dock`, under it, holds the way
+    /// back to its end.
     pub fn mount(
         doc: &mut Document,
         parent: NodeId,
-        pane: NodeId,
+        follow: Follow,
         dock: NodeId,
         link: &Link,
     ) -> Self {
@@ -686,9 +669,13 @@ impl Timeline {
         let window = Rc::new(RefCell::new(Window {
             limit: WINDOW,
             first: None,
-            jump: false,
         }));
-        let (held, redraw) = (window.clone(), link.clone());
+        let scroller = follow.scroller();
+        let jump = Jump {
+            window: window.clone(),
+            follow,
+        };
+        let (held, redraw) = (window, link.clone());
         doc.on(more, EventKind::Click, move |doc, _| {
             {
                 let mut window = held.borrow_mut();
@@ -697,51 +684,43 @@ impl Timeline {
             }
             redraw.send(doc, Intent::Redraw);
         });
-        let (jump, redraw) = (Jump(window.clone()), link.clone());
+        let (to_end, redraw) = (jump.clone(), link.clone());
         doc.on(latest, EventKind::Click, move |doc, _| {
-            jump.to_end();
+            to_end.to_end(doc);
             redraw.send(doc, Intent::Redraw);
         });
-        doc.on(pane, EventKind::Scroll, move |doc, _| {
-            let away = !at_end(doc, pane);
-            doc.toggle_class(latest, "on", away);
+        doc.on_action::<Away>(scroller, move |doc, away| {
+            doc.toggle_class(latest, "on", away.0);
+            true
         });
 
         Self {
             root,
-            pane,
             earlier,
             list,
             waiting,
-            latest,
             rows: Keyed::default(),
-            window,
+            jump,
         }
     }
 
     pub fn jump(&self) -> Jump {
-        Jump(self.window.clone())
+        self.jump.clone()
     }
 
-    /// Whether the end of the page is to stay in sight. Asked before anything
-    /// on the page changes.
-    pub fn follows(&self, doc: &Document) -> bool {
-        std::mem::take(&mut self.window.borrow_mut().jump) || at_end(doc, self.pane)
-    }
-
-    /// Patches what changed, and goes to the end when it is to `follow`.
-    pub fn draw(&mut self, doc: &mut Document, store: &Store, all: &Happened<'_>, follow: bool) {
+    /// Patches what changed. While the end is followed the newest items are
+    /// drawn, else the ones the reader is at stay.
+    pub fn draw(&mut self, doc: &mut Document, store: &Store, all: &Happened<'_>) {
         let items = all.items(&store.time_zone());
         let len = items.len();
-        // A task nothing happened on yet is read from its top.
-        let follow = follow && len > 0;
+        let follow = self.jump.follow.pinned();
         doc.set_attr(self.root, "hidden", len == 0 && !all.running);
         doc.set_attr(
             self.waiting,
             "hidden",
             !all.running || !all.entries.is_empty(),
         );
-        let mut window = self.window.borrow_mut();
+        let mut window = self.jump.window.borrow_mut();
         let newest = len.saturating_sub(window.limit);
         let start = match &window.first {
             Some(first) if !follow => items
@@ -786,16 +765,6 @@ impl Timeline {
             },
         );
         doc.set_attr(self.earlier, "hidden", start == 0);
-        if follow {
-            doc.remove_class(self.latest, "on");
-            scroll_to_end(doc, self.pane);
-        } else {
-            let (pane, latest) = (self.pane, self.latest);
-            doc.after_layout(pane, move |doc| {
-                let away = !at_end(doc, pane);
-                doc.toggle_class(latest, "on", away);
-            });
-        }
     }
 }
 

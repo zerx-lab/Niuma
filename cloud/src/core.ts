@@ -14,7 +14,7 @@ import {
   type Mailer,
 } from "./auth";
 import { latestOnly, Meter } from "./budget";
-import { filled, hubEvent, isObject, newMessage, object, op, optional } from "./check";
+import { filled, hubEvent, isObject, look, newMessage, object, op, optional } from "./check";
 import { eventByClient, feed, hasEvent, initFeed, insertEvent, pruneFeed, refProject } from "./feed";
 import {
   applyCommit,
@@ -60,9 +60,12 @@ export interface Peer {
 
 export type SocketTag = "owner" | "host";
 
-/** What an owner socket watches, or which machine a host socket is. */
+/** Tasks one owner socket watches at most: they are kept with the socket, which has little room. */
+const MAX_WATCHED = 32;
+
+/** The tasks an owner socket watches, or which machine a host socket is. */
 export interface Attachment {
-  watch?: string | null;
+  watch?: string[];
   host?: string | null;
 }
 
@@ -102,6 +105,8 @@ const OFFLINE_NOTICE_EVERY = 10 * 60_000;
 const HOT_EVERY = 5 * 60_000;
 const INBOX_PAGE = 50;
 const EVENT_BATCH = 200;
+/** A machine that has not answered a look by then does not, as one older than looks. */
+const LOOK_TIMEOUT = 20_000;
 const HOST_HEADER = "x-niuma-host";
 
 const EMPTY_STATUS: Status = {
@@ -165,6 +170,8 @@ export class Core {
   private primarySavedAt = 0;
   private statusSavedAt = 0;
   private statusShape = "";
+  /** The looks at a workspace a machine has not answered yet. */
+  private readonly looks = new Map<string, (answer: Response) => void>();
 
   constructor(private readonly runtime: Runtime) {
     this.meter = new Meter(runtime.sql, () => runtime.now());
@@ -222,7 +229,7 @@ export class Core {
         throw new HttpError(403, "forbidden", "this socket is not for you");
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
         throw new HttpError(426, "upgrade_required", "a WebSocket is needed");
-      return { tag, attachment: tag === "host" ? { host: request.headers.get(HOST_HEADER) } : { watch: null } };
+      return { tag, attachment: tag === "host" ? { host: request.headers.get(HOST_HEADER) } : { watch: [] } };
     } catch (error) {
       return this.failure(error);
     } finally {
@@ -249,8 +256,9 @@ export class Core {
       const frame: unknown = JSON.parse(data);
       if (!isObject(frame)) return;
       if (tag === "owner") {
-        if (frame.type !== "watch") return;
-        peer.serializeAttachment({ watch: typeof frame.task === "string" ? frame.task : null } satisfies Attachment);
+        if (frame.type !== "watch" || !Array.isArray(frame.tasks)) return;
+        const watch = frame.tasks.filter((task) => typeof task === "string").slice(0, MAX_WATCHED);
+        peer.serializeAttachment({ watch } satisfies Attachment);
         this.syncWatch();
         return;
       }
@@ -259,7 +267,7 @@ export class Core {
       // Relayed to who watches the task, never stored.
       const live = JSON.stringify({ type: "live", data: { task, host, reset: reset === true, entries } });
       for (const owner of this.runtime.sockets("owner"))
-        if (attached(owner).watch === task) this.sendText(owner, live);
+        if (attached(owner).watch?.includes(task)) this.sendText(owner, live);
     } catch (error) {
       console.error(`socket frame: ${error}`);
     } finally {
@@ -270,7 +278,7 @@ export class Core {
   closed(peer: Peer, tag: SocketTag) {
     if (tag !== "owner") return;
     // The runtime may still list a closing socket, so it first stops watching.
-    peer.serializeAttachment({ watch: null } satisfies Attachment);
+    peer.serializeAttachment({ watch: [] } satisfies Attachment);
     this.syncWatch();
     this.meter.settle(0);
   }
@@ -391,6 +399,16 @@ export class Core {
         if (!detail) throw notFound("no such task");
         const live = this.live();
         return json({ ...live(detail), children: detail.children.map(live) });
+      },
+    ],
+    "POST /api/look": ["client", ({ request }) => this.look(request)],
+    "POST /api/host/looks/*": [
+      "machine",
+      async ({ request, id }) => {
+        const seen = await request.text();
+        // Nobody waits for one that came too late.
+        this.looks.get(id)?.(new Response(seen, { headers: { "content-type": "application/json" } }));
+        return json({});
       },
     ],
     "GET /api/settings": [
@@ -712,6 +730,31 @@ export class Core {
     return json({});
   }
 
+  /** Asks a machine over its socket; it answers with a request of its own. Nothing of it is stored. */
+  private async look(request: Request): Promise<Response> {
+    const body = object(await readJson(request), "the body");
+    const host = filled(body.host, "host");
+    const frame: HostFrame = {
+      type: "look",
+      id: crypto.randomUUID(),
+      task: filled(body.task, "task"),
+      look: look(body.look),
+    };
+    // A connection that was lost may still be listed next to the new one.
+    const peers = this.runtime.sockets("host").filter((peer) => attached(peer).host === host);
+    if (!peers.length) throw new HttpError(503, "host_offline", `${host} is not connected`);
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    const answer = (response: Response) => {
+      if (this.looks.delete(frame.id)) resolve(response);
+    };
+    this.looks.set(frame.id, answer);
+    this.runtime.later(LOOK_TIMEOUT, () =>
+      answer(errorResponse(new HttpError(504, "host_silent", `${host} did not answer`))),
+    );
+    for (const peer of peers) this.send(peer, frame);
+    return promise;
+  }
+
   // Sockets
 
   private send(peer: Peer, frame: HostFrame | OwnerFrame) {
@@ -733,8 +776,8 @@ export class Core {
 
   /** Tells the machines which tasks are watched, when that set changed; whether it did. */
   private syncWatch(): boolean {
-    const watched = this.runtime.sockets("owner").map((owner) => attached(owner).watch);
-    const tasks = [...new Set(watched.filter((task) => typeof task === "string"))].sort();
+    const watched = this.runtime.sockets("owner").flatMap((owner) => attached(owner).watch ?? []);
+    const tasks = [...new Set(watched)].sort();
     const text = JSON.stringify(tasks);
     if (text === (this.kv.get("watch") ?? "[]")) return false;
     this.kv.set("watch", text);

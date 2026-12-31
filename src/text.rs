@@ -148,6 +148,20 @@ pub const TOGGLE_SIDEBAR: Text = Text::new("切换侧边栏（⌘B）", "Toggle 
 pub const RESIZE_SIDEBAR: Text = Text::new("调整侧边栏宽度", "Resize the sidebar");
 pub const BACK: Text = Text::new("后退（⌘[）", "Back (⌘[)");
 pub const FORWARD: Text = Text::new("前进（⌘]）", "Forward (⌘])");
+pub const TILE_SPLIT: Text = Text::new(
+    "向右分屏（⌘D），按住 ⌥ 向下分屏（⇧⌘D）",
+    "Split right (⌘D), with ⌥ split down (⇧⌘D)",
+);
+pub const TILE_SPLIT_RIGHT: Text = Text::new("向右分屏", "Split right");
+pub const TILE_SPLIT_DOWN: Text = Text::new("向下分屏", "Split down");
+pub const TILE_CLOSE: Text = Text::new("关闭分屏（⌘W）", "Close pane (⌘W)");
+pub const TILE_CLOSE_CURRENT: Text = Text::new("关闭当前分屏", "Close this pane");
+pub const TILE_NO_ROOM: Text = Text::new("放不下更多分屏", "No room for another pane");
+pub const TILE_NO_ROOM_NOTE: Text = Text::new(
+    "拉大窗口，或先关闭一个分屏",
+    "Enlarge the window or close a pane first",
+);
+pub const RESIZE_TILE: Text = Text::new("调整分屏大小", "Resize the panes");
 
 pub const REST_MENU: Text = Text::new("休息", "Rest");
 pub const REST_HOUR: Text = Text::new("休息 1 小时", "Rest for 1 hour");
@@ -757,6 +771,16 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
+/// A file's size.
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        ..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{} KB", bytes / 1024),
+        1_048_576..1_073_741_824 => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+        _ => format!("{:.1} GB", bytes as f64 / 1_073_741_824.0),
+    }
+}
+
 /// How long ago something happened.
 pub fn ago(seconds: i64) -> String {
     match seconds {
@@ -954,6 +978,31 @@ pub const TASK_TIME_USED: Text = Text::new("用时", "Time used");
 pub const TASK_FROM_OWNER: Text = Text::new("你", "You");
 pub const TASK_FROM_IDLE: Text = Text::new("空闲时自查", "Idle check");
 pub const TASK_FROM_SYSTEM: Text = Text::new("系统", "System");
+pub const WORKSPACE_NAME: Text = Text::new("工作目录", "Workspace");
+pub const WORKSPACE_REFRESH: Text = Text::new("重新读取", "Read again");
+pub const WORKSPACE_FILES: Text = Text::new("文件", "Files");
+pub const WORKSPACE_GONE: Text = Text::new("已清理，不占空间", "Removed; takes no space");
+pub const WORKSPACE_NOT_YET: Text = Text::new("还没有建立", "Not made yet");
+pub const WORKSPACE_OWN: Text = Text::new(
+    "直接用项目的文件夹，不会清理",
+    "The project's own folder; never removed",
+);
+pub const HOST_AWAY: Text = Text::new("机器不在线", "The machine is offline");
+pub const HOST_SILENT: Text = Text::new(
+    "机器没有回应，niumad 可能需要更新",
+    "No answer from the machine; its niumad may need an update",
+);
+pub const HUB_TOO_OLD: Text = Text::new(
+    "hub 还不支持查看文件，需要更新",
+    "The hub can't show files yet; update it",
+);
+pub const FILE_ADDED: Text = Text::new("新增", "Added");
+pub const FILE_MODIFIED: Text = Text::new("修改", "Modified");
+pub const FILE_DELETED: Text = Text::new("删除", "Deleted");
+pub const FILE_UNSEEN: Text = Text::new("打不开这个文件", "Can't open this file");
+pub const FILE_MISSING: Text = Text::new("工作目录里已经没有它了", "No longer in the workspace");
+pub const FILE_BINARY: Text = Text::new("不是文本文件", "Not a text file");
+pub const FOLDER_EMPTY: Text = Text::new("空文件夹", "Empty folder");
 pub const TASK_REQUEST: Text = Text::new("任务内容", "Request");
 pub const TASK_PARENT: Text = Text::new("父任务", "Parent task");
 pub const TASK_SUBTASKS: Text = Text::new("子任务", "Subtasks");
@@ -1010,6 +1059,7 @@ pub const COMMIT_NOWHERE_NOTE: Text = Text::new(
     "Commits open once the project's settings name its repositories",
 );
 pub const RESIZE_GITHUB: Text = Text::new("调整 GitHub 面板宽度", "Resize GitHub");
+pub const RESIZE_REPORTS: Text = Text::new("调整报告列表宽度", "Resize the list of reports");
 
 pub fn github_run(id: &str) -> String {
     say!("运行 {id}", "run {id}")
@@ -1063,6 +1113,59 @@ pub fn run_ended(result: &str) -> String {
 
 pub fn task_step(steps: u32) -> String {
     say!("第 {steps} 步", "Step {steps}")
+}
+
+pub fn workspace_in_use(size: &str) -> String {
+    say!("使用中 · {size}", "In use · {size}")
+}
+
+pub fn workspace_open(size: &str) -> String {
+    say!(
+        "{size} · 任务结束后清理",
+        "{size} · Removed after the task ends"
+    )
+}
+
+pub fn workspace_until(size: &str, left: &str) -> String {
+    say!("{size} · {left}后自动清理", "{size} · Removed in {left}")
+}
+
+pub fn workspace_due(size: &str) -> String {
+    say!("{size} · 即将自动清理", "{size} · About to be removed")
+}
+
+/// Why a closed task's workspace stays: what in it is nowhere else.
+pub fn workspace_kept(size: &str, uncommitted: u32, unpushed: u32) -> String {
+    match (uncommitted, unpushed) {
+        (0, 0) => say!(
+            "{size} · 有没推送的内容，不会自动清理",
+            "{size} · Kept: has work that is not pushed"
+        ),
+        (files, 0) => say!(
+            "{size} · {files} 个文件没提交，不会自动清理",
+            "{size} · Kept: {files} uncommitted"
+        ),
+        (0, commits) => say!(
+            "{size} · {commits} 个提交没推送，不会自动清理",
+            "{size} · Kept: {commits} unpushed"
+        ),
+        (files, commits) => say!(
+            "{size} · {files} 个文件没提交、{commits} 个提交没推送，不会自动清理",
+            "{size} · Kept: {files} uncommitted, {commits} unpushed"
+        ),
+    }
+}
+
+pub fn workspace_changed(count: usize) -> String {
+    say!("改动 {count}", "Changes {count}")
+}
+
+pub fn folder_more(count: u32) -> String {
+    say!("还有 {count} 项没有列出", "{count} more not listed")
+}
+
+pub fn file_cut(size: &str) -> String {
+    say!("共 {size}，只显示开头", "{size}; only its start is shown")
 }
 
 pub fn task_look_again(time: &str) -> String {

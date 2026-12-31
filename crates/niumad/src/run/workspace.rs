@@ -466,7 +466,7 @@ fn is_name(part: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn expand_home(folder: &str) -> PathBuf {
+pub(crate) fn expand_home(folder: &str) -> PathBuf {
     match folder.strip_prefix("~/").zip(std::env::home_dir()) {
         Some((rest, home)) => home.join(rest),
         None => PathBuf::from(folder),

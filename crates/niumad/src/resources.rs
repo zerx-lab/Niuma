@@ -17,7 +17,7 @@ use jiff::{SignedDuration, Timestamp};
 use niuma_core::{HostLoad, ResourceSettings, Settings, store::Store};
 use sysinfo::{DiskRefreshKind, Disks, MINIMUM_CPU_UPDATE_INTERVAL, System};
 
-use crate::{ctx::Ctx, home::Home, memory};
+use crate::{ctx::Ctx, home::Home, memory, run::workspace::branch_name};
 
 /// A reading is good for this long, so that one pass sees one load.
 const SAMPLE_FOR: Duration = Duration::from_secs(2);
@@ -165,13 +165,13 @@ impl Governor {
         .into()
     }
 
-    /// Frees disk space once it is short, at most every half hour. Only what is
-    /// under `work/` and `logs/` of Niuma's own folder is ever deleted.
+    /// Removes the workspaces whose time is over, at most every half hour, and
+    /// once disk space is short also old logs and build outputs. Only what is
+    /// under `work/` and `logs/` of Niuma's own folder is ever deleted, and
+    /// what a workspace left in the owner's repository.
     pub async fn clean(&self, ctx: &Ctx) -> Result<()> {
         let limit = ctx.settings().resources.disk_min_gb;
-        if self.sample().disk_free_gb >= limit {
-            return Ok(());
-        }
+        let short = self.sample().disk_free_gb < limit;
         let now = ctx.now();
         let fixed = {
             let mut state = self.lock();
@@ -198,12 +198,12 @@ impl Governor {
                 free >= limit
             };
             for (folder, closed) in closed {
-                let holds = holds(&folder);
-                if holds == Holds::Nothing
-                    || holds == Holds::Files && now.duration_since(closed) > KEEP_FILES
-                {
-                    remove(&folder);
+                if kept_until(&folder, closed).is_some_and(|until| now > until) {
+                    remove_work(&folder);
                 }
+            }
+            if !short {
+                return;
             }
             remove_old_files(&logs, now - KEEP_LOGS);
             if !enough() {
@@ -415,7 +415,7 @@ pub async fn remove_workspace(ctx: &Ctx, task: &str) -> bool {
     tokio::task::spawn_blocking(move || {
         folder.symlink_metadata().is_ok_and(|data| data.is_dir())
             && holds(&folder) == Holds::Nothing
-            && remove(&folder)
+            && remove_work(&folder)
     })
     .await
     .unwrap_or(false)
@@ -447,6 +447,16 @@ fn closed_workspaces(
                 .then_some((folder, closed))
         })
         .collect()
+}
+
+/// Until when the workspace of a task that closed at `closed` stays; none when
+/// something in it is nowhere else.
+pub(crate) fn kept_until(folder: &Path, closed: Timestamp) -> Option<Timestamp> {
+    match holds(folder) {
+        Holds::Nothing => Some(closed + KEEP_CLOSED),
+        Holds::Files => Some(closed + KEEP_FILES),
+        Holds::Work => None,
+    }
 }
 
 /// What deleting a workspace would lose.
@@ -513,15 +523,54 @@ fn has_work(checkout: &Path) -> bool {
 }
 
 /// What `git` printed; none when it failed.
-fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
+pub(crate) fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let output = Command::new("git")
         // The checkout's settings are an agent's: they must not run a program.
-        .args(["-c", "core.fsmonitor=false", "-C"])
+        // Without the locks it is not in the way of the agent's own git.
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"])
         .arg(folder)
         .args(args)
         .output()
         .ok()?;
     output.status.success().then_some(output.stdout)
+}
+
+/// Removes the workspace `folder`, which holds nothing that is nowhere else.
+/// A worktree also goes from the owner's repository, with the branch that was
+/// made for the task; one of another name is not Niuma's to delete.
+fn remove_work(folder: &Path) -> bool {
+    let repo = folder.join("repo");
+    let text = |args: &[&str]| {
+        let out = git(&repo, args)?;
+        Some(String::from_utf8(out).ok()?.trim_end().to_owned())
+    };
+    let linked = repo.join(".git").is_file();
+    let owner = linked
+        .then(|| text(&["rev-parse", "--path-format=absolute", "--git-common-dir"]))
+        .flatten()
+        .map(PathBuf::from);
+    let branch = linked
+        .then(|| text(&["symbolic-ref", "--quiet", "--short", "HEAD"]))
+        .flatten();
+    if !remove(folder) {
+        return false;
+    }
+    let Some(owner) = owner else {
+        return true;
+    };
+    git(&owner, &["worktree", "prune"]);
+    let own = folder
+        .file_name()
+        .and_then(|id| id.to_str())
+        .map(|id| branch_name(id, ""));
+    if let (Some(branch), Some(own)) = (branch, own)
+        && branch
+            .strip_prefix(&own)
+            .is_some_and(|slug| slug.is_empty() || slug.starts_with('-'))
+    {
+        git(&owner, &["branch", "--quiet", "-D", &branch]);
+    }
+    true
 }
 
 fn remove(folder: &Path) -> bool {
@@ -805,5 +854,51 @@ mod tests {
         assert!(!open.join("target").exists());
         assert!(!old.exists());
         assert!(new.exists());
+    }
+
+    #[tokio::test]
+    async fn a_closed_workspace_goes_with_room_left_and_leaves_no_trace() {
+        let hub = testing::Hub::start().await;
+        let ctx = testing::ctx(&hub, "mac", true).await;
+        let now: Timestamp = "2026-12-30T12:00:00Z".parse().unwrap();
+        ctx.set_now(now);
+        ctx.governor.set_load(sample().load);
+
+        let owner = checkout(&ctx, "owner");
+        let work = ctx.home.path("work");
+        let linked = |id: &str, branch: &str, hours: i64| {
+            put(
+                &ctx,
+                id,
+                TaskState::Done,
+                now - SignedDuration::from_hours(hours),
+            );
+            let repo = work.join(id).join("repo");
+            let target = repo.to_str().unwrap();
+            run_git(&owner, &["worktree", "add", "-q", "-b", branch, target]);
+            repo
+        };
+        let over = linked("T-0001", "niuma/t-0001-fix", 25);
+        let named = linked("T-0002", "fix/by-hand", 25);
+        let fresh = linked("T-0003", "niuma/t-0003", 23);
+        let ahead = linked("T-0004", "niuma/t-0004", 48);
+        run_git(&ahead, &["commit", "-q", "--allow-empty", "-m", "second"]);
+        put(&ctx, "T-0005", TaskState::Inbox, now);
+        let open = checkout(&ctx, "T-0005");
+        fs::create_dir_all(open.join("target")).unwrap();
+
+        ctx.governor.clean(&ctx).await.unwrap();
+
+        assert!(!over.exists() && !named.exists());
+        assert!(fresh.exists() && ahead.exists());
+        // Build outputs wait until the disk is short.
+        assert!(open.join("target").exists());
+        let list = |args: &[&str]| String::from_utf8(git(&owner, args).unwrap()).unwrap();
+        assert_eq!(
+            list(&["branch", "--format=%(refname:short)"]),
+            "fix/by-hand\nmain\nniuma/t-0003\nniuma/t-0004\n"
+        );
+        let worktrees = list(&["worktree", "list", "--porcelain"]);
+        assert_eq!(worktrees.matches("worktree ").count(), 3, "{worktrees}");
     }
 }

@@ -296,8 +296,8 @@ fn build_card(
     let when = element(doc, foot, Tag::Span, "board-when");
     let step = element(doc, foot, Tag::Span, "board-step");
     let (link, page) = (link.clone(), Page::Task(id.to_owned()));
-    doc.on(node, EventKind::Click, move |doc, _| {
-        link.send(doc, Intent::Open(page.clone()));
+    doc.on(node, EventKind::Click, move |doc, ev| {
+        link.go(doc, ev, Intent::Open(page.clone()));
     });
     let card = TaskCard {
         state,

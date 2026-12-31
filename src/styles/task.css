@@ -107,24 +107,45 @@
 	padding: 8px;
 }
 
-/* the task page: standing and actions, the facts beside them, then the rest */
-.task-page {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	/* the panel beside them is as tall as the window: the rest is the second row's */
-	grid-template-rows: auto 1fr;
-	align-items: start;
+/* the task page: what scrolls with the composer under it, the facts beside */
+.task-page:not([hidden]) {
+	display: flex;
 	width: 100%;
-	max-width: 1080px;
-	/* a short history leaves the composer at the bottom all the same */
-	min-height: 100%;
+	height: 100%;
+}
+
+.task-body {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.task-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+
+	&:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+}
+
+.task-column,
+.task-dock {
+	width: 100%;
+	max-width: 808px;
 	margin: 0 auto;
-	padding: 16px 24px 0;
+}
+
+.task-column {
+	padding: 16px 24px;
 }
 
 .task-head {
-	grid-column: 1;
-	grid-row: 1;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -176,18 +197,14 @@
 
 /* the panel of the facts stays beside what scrolls */
 .task-side {
-	position: sticky;
-	top: 16px;
-	grid-column: 2;
-	grid-row: 1 / span 2;
+	position: relative;
+	flex: none;
 	width: var(--facts-w);
-	/* the window without the bar and the room around */
-	height: calc(100vh - 126px);
-	margin-left: 24px;
+	margin: 16px 16px 16px 0;
 	overflow: hidden;
 	transition:
 		width 0.24s var(--out),
-		margin-left 0.24s var(--out),
+		margin-right 0.24s var(--out),
 		opacity 0.15s var(--ease),
 		visibility 0.24s;
 
@@ -202,7 +219,7 @@
 
 .app.facts-hidden .task-side {
 	width: 0;
-	margin-left: 0;
+	margin-right: 0;
 	opacity: 0;
 	visibility: hidden;
 }
@@ -299,9 +316,6 @@
 }
 
 .task-main {
-	grid-column: 1;
-	grid-row: 2;
-	align-self: stretch;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -340,14 +354,24 @@
 	font-size: 12px;
 }
 
-/* the composer stays at the bottom while the history scrolls under it */
+/* the composer stays at the bottom; the history fades out above it, under the
+   scrollbar */
 .task-dock {
-	position: sticky;
-	bottom: 0;
-	z-index: 4;
-	margin-top: auto;
-	padding: 8px 0 16px;
-	background: linear-gradient(transparent, var(--bg-3) 24px);
+	position: relative;
+	flex: none;
+	z-index: 3;
+	padding: 0 24px 16px;
+
+	&::before {
+		content: '';
+		position: absolute;
+		right: 0;
+		bottom: 100%;
+		left: 0;
+		height: 16px;
+		background: linear-gradient(transparent, var(--bg-3));
+		pointer-events: none;
+	}
 }
 
 /* the round button back to the newest entry floats over the last ones */
@@ -701,35 +725,26 @@
 	}
 }
 
-/* one column, by the room the sidebar leaves: the facts come between the
-   standing and the history, and there is no panel to close */
-@container panel (width < 742px) {
-	.task-page {
-		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: auto auto 1fr;
-		padding: 12px 12px 0;
+/* one column, by the room the panel leaves: `task.rs` puts the facts between
+   the standing and the history, and there is no panel to close */
+.app .task-page.narrow {
+	.task-column {
+		padding: 12px;
 	}
 
-	.task-head,
-	.app .task-side,
-	.task-main {
-		grid-column: 1;
-		grid-row: auto;
+	.task-dock {
+		padding: 0 12px 12px;
 	}
 
-	.app .task-side,
-	.app.facts-hidden .task-side {
-		position: static;
+	.task-side {
 		width: auto;
-		height: auto;
-		margin-left: 0;
+		margin: 0;
 		opacity: 1;
 		visibility: visible;
 		transition: none;
 	}
 
-	.task-side > .grip,
-	.page-actions .facts-toggle {
+	.task-side > .grip {
 		display: none;
 	}
 
@@ -745,7 +760,13 @@
 	}
 }
 
-@media (max-width: 759px) {
+@container panel (width < 742px) {
+	.page-actions .facts-toggle {
+		display: none;
+	}
+}
+
+@container panel (width < 560px) {
 	.task-title {
 		display: block;
 	}

@@ -6,6 +6,7 @@ import {
   EVENT_KINDS,
   PRIORITIES,
   type HubEvent,
+  type Look,
   type NewMessage,
   type NewTask,
   type Op,
@@ -35,6 +36,13 @@ export function filled(value: unknown, what: string): string {
 /** Missing, `null` and `""` are all none. */
 export function optional(value: unknown, what: string): string | null {
   return value === undefined || value === null || value === "" ? null : string(value, what);
+}
+
+export function look(value: unknown): Look {
+  const { type, path } = object(value, "look");
+  if (type === "workspace") return { type };
+  if (type === "folder" || type === "file") return { type, path: string(path, "path") };
+  throw bad("a look is at a workspace, a folder or a file");
 }
 
 export function flag(value: unknown, what: string, fallback = false): boolean {

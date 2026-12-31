@@ -1,7 +1,29 @@
-# 任务页和任务列表:运行中、等决定、已完成的任务,列表,手机宽度
+# 任务页和任务列表:运行中、等决定、已完成的任务,工作目录和打开的文件,列表,手机宽度
 click "#row-T-0012"
 wait 3200
 shot running
+click "#work-files .tree-node[data-id='src']"
+wait 300
+click "#work-files .tree-node[data-id='src/tabs']"
+wait 300
+hover "#work-files"
+wheel 0 600
+wait 400
+shot workspace
+click "#work-files .tree-node[data-id='src/tabs/bar.rs']"
+wait 400
+shot file
+click "#file-tree .tree-node[data-id='assets']"
+wait 300
+click "#file-tree .tree-node[data-id='assets/icon.png']"
+wait 300
+shot file-binary
+size 390 844
+wait 300
+shot file-phone
+size 1200 760
+click "#file-task"
+wait 3200
 click "#live-test .task-fold"
 wait 300
 shot running-tool
@@ -90,7 +112,7 @@ wait 300
 shot long-phone
 size 1200 480
 wait 300
-hover "#view"
+hover "#task-scroll"
 wheel 0 300
 wait 300
 shot long-scrolled

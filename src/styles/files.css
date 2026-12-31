@@ -1,0 +1,192 @@
+/* The files of a task's workspace: among its facts, and on a page. */
+
+.task-work {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 16px;
+	padding: 12px 12px 12px 0;
+	border-top: 1px solid var(--l1);
+	font-size: 12px;
+}
+
+.task-work-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 24px;
+}
+
+.task-work-state {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	color: var(--t1);
+	font-variant-numeric: tabular-nums;
+
+	> span:last-child {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: break-word;
+	}
+}
+
+.task-work-path {
+	color: var(--t3);
+	font-family: var(--mono);
+	font-size: 11px;
+	word-break: break-all;
+}
+
+.task-work-part {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.task-work-changed {
+	max-height: 240px;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+.file-row {
+	flex: none;
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	width: 100%;
+	height: 24px;
+	padding: 0 6px;
+	line-height: 24px;
+	background: transparent;
+	border: 0;
+	border-radius: var(--r-ctl);
+	color: var(--t1);
+	font: inherit;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--fill-2);
+	}
+
+	&:disabled {
+		background: transparent;
+		color: var(--t3);
+		cursor: default;
+	}
+
+	&:disabled .file-name {
+		text-decoration: line-through;
+	}
+}
+
+.file-mark {
+	flex: none;
+	width: 10px;
+	color: var(--accent);
+	font-family: var(--mono);
+	font-size: 11px;
+
+	&.added {
+		color: light-dark(#0a7a45, #4cc38a);
+	}
+
+	&.deleted {
+		color: var(--bad);
+	}
+}
+
+.file-name {
+	flex: none;
+	max-width: 70%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.file-folder {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--t3);
+	text-overflow: ellipsis;
+}
+
+.files {
+	flex: 1;
+	display: flex;
+	min-height: 0;
+	height: 100%;
+}
+
+.file-side {
+	flex: none;
+	width: 260px;
+	max-width: calc(100% - 240px);
+	padding: 8px;
+	border-right: 1px solid var(--l1);
+	overflow: auto;
+}
+
+.file-main {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+/* stays while the file scrolls under it */
+.file-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 16px;
+	background: var(--bg-3);
+	border-bottom: 1px solid var(--l1);
+}
+
+.file-path {
+	min-width: 0;
+	margin: 0;
+	font-family: var(--mono);
+	font-size: 12px;
+	font-weight: 500;
+	word-break: break-all;
+}
+
+.file-about {
+	flex: 1;
+	min-width: 0;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.file-body,
+.file-state {
+	padding: 16px;
+}
+
+@container panel (width < 560px) {
+	.files {
+		flex-direction: column;
+	}
+
+	.file-side {
+		width: auto;
+		max-width: none;
+		max-height: 40%;
+		border-right: 0;
+		border-bottom: 1px solid var(--l1);
+	}
+}

@@ -225,6 +225,22 @@ const scenarios: [string, () => Promise<void>][] = [
       return seen.v1 === 1 && seen.v2 === 2;
     });
   }],
+  ["the owner reads a task's workspace on its machine", async () => {
+    const { id, host } = await inState("用 v2 做", "done");
+    const look = (at: Json, machine = host) => api("POST", "/api/look", { host: machine, task: id, look: at });
+    const { type, data } = await look({ type: "workspace" });
+    check(type === "workspace" && data.kind === "worktree", `it has a worktree: ${JSON.stringify(data)}`);
+    check(existsSync(data.path) && !data.kept_until, "it is there, and stays: no remote has its commits");
+    writeFileSync(join(data.path, "笔记.md"), "看得到\n");
+    const top = await look({ type: "folder", path: "" });
+    check(top.data.entries.some((entry: Json) => entry.name === "笔记.md"), "the file is listed");
+    const file = await look({ type: "file", path: "笔记.md" });
+    check(file.data.text === "看得到\n", "the file can be read");
+    check((await look({ type: "file", path: "../../../niuma.toml" })).type === "missing", "nothing outside can");
+    check((await look({ type: "workspace" })).data.uncommitted === 1, "the new file counts as not committed");
+    const away = await look({ type: "workspace" }, "nobody").catch((error) => String(error));
+    check(/503 .*host_offline/.test(away), `a machine that is away is said to be: ${away}`);
+  }],
   ["each project has a channel of its own", async () => {
     await task("另一个项目的活", { project: "other", runtime: "v2" });
     await inState("另一个项目的活", "done");

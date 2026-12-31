@@ -512,7 +512,7 @@
 	display: none;
 }
 
-@media (max-width: 599px) {
+@container panel (width < 560px) {
 	.frm-page:not([hidden]) {
 		padding: 16px 12px 32px;
 	}

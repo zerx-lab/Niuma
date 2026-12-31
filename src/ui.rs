@@ -34,6 +34,20 @@ pub fn text_element(
     node
 }
 
+/// The element with this id under `root`: the same page may be in two tiles.
+pub fn find_within(doc: &Document, root: NodeId, id: &str) -> Option<NodeId> {
+    let named = doc
+        .attr(root, "id")
+        .and_then(|held| held.text())
+        .is_some_and(|held| held == id);
+    if named {
+        return Some(root);
+    }
+    doc.children(root)
+        .iter()
+        .find_map(|&child| find_within(doc, child, id))
+}
+
 /// What a state dot says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dot {

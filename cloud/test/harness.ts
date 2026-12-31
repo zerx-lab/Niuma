@@ -72,11 +72,13 @@ export class TestSql implements Sql {
 export class FakeSocket implements Peer {
   private frames: unknown[] = [];
   private attachment: unknown = null;
+  private arrived = Promise.withResolvers<void>();
 
   constructor(readonly tag: SocketTag) {}
 
   send(data: string) {
     this.frames.push(JSON.parse(data));
+    this.arrived.resolve();
   }
 
   serializeAttachment(value: unknown) {
@@ -89,7 +91,14 @@ export class FakeSocket implements Peer {
 
   /** The frames received since the last call. */
   take(): unknown[] {
+    this.arrived = Promise.withResolvers();
     return this.frames.splice(0);
+  }
+
+  /** `take`, once there is a frame. */
+  async next(): Promise<unknown[]> {
+    if (!this.frames.length) await this.arrived.promise;
+    return this.take();
   }
 }
 

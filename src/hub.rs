@@ -19,7 +19,7 @@ use std::{
 
 use brayer::window::Wake;
 use jiff::Timestamp;
-use niuma_core::{ClientFrame, OwnerFrame};
+use niuma_core::{ClientFrame, LookRequest, OwnerFrame};
 use niuma_hub::{Error, Hub, OwnerStream, StreamEvent, owner_stream};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -195,6 +195,7 @@ enum Lane {
     Settings,
     Projects,
     File(String),
+    Look(LookRequest),
     Upload,
     Media(String),
     Secrets,
@@ -230,8 +231,10 @@ struct Session {
     loaded: bool,
     /// The newest event delivered.
     latest: Option<Timestamp>,
-    watch: Option<String>,
-    /// What pages loaded last, one of each kind, to load after a reconnect.
+    /// The tasks whose pages are open.
+    watch: Vec<String>,
+    /// What other pages loaded last, one of each kind, to load after a
+    /// reconnect.
     reload: HashMap<Discriminant<Command>, Command>,
 }
 
@@ -359,7 +362,7 @@ impl Actor {
             stream: None,
             loaded: false,
             latest: None,
-            watch: None,
+            watch: Vec::new(),
             reload: HashMap::new(),
         });
         self.set_connection(Connection::Connecting);
@@ -457,14 +460,16 @@ impl Actor {
                     }
                 });
             }
-            Command::Watch { task } => {
+            Command::Watch { tasks } => {
                 let Some(session) = &mut self.session else {
                     return;
                 };
                 if let Some(stream) = &session.stream {
-                    stream.send(ClientFrame::Watch { task: task.clone() });
+                    stream.send(ClientFrame::Watch {
+                        tasks: tasks.clone(),
+                    });
                 }
-                session.watch = task;
+                session.watch = tasks;
             }
             command => self.call(command),
         }
@@ -489,6 +494,7 @@ impl Actor {
             Command::ListFiles { prefix: path } | Command::ReadFile { path } => {
                 Lane::File(path.clone())
             }
+            Command::Look(request) => Lane::Look(request.clone()),
             Command::UploadMedia { .. } => Lane::Upload,
             Command::LoadMedia { url } => Lane::Media(url.clone()),
             Command::LoadSecrets | Command::SetSecret { .. } => Lane::Secrets,
@@ -509,7 +515,6 @@ impl Actor {
         if matches!(
             command,
             Command::LoadTasks(crate::state::TaskQuery { before: None, .. })
-                | Command::LoadTask { .. }
                 | Command::LoadDeliveries { before: None, .. }
                 | Command::LoadHooks
                 | Command::LoadSecrets
@@ -558,7 +563,11 @@ impl Actor {
         let Some(session) = &self.session else { return };
         let hub = session.hub.clone();
         let since = session.latest.unwrap_or_default();
-        let pages: Vec<Command> = session.reload.values().cloned().collect();
+        let tasks = session.watch.iter().cloned();
+        let pages: Vec<Command> = tasks
+            .map(|id| Command::LoadTask { id })
+            .chain(session.reload.values().cloned())
+            .collect();
         let emit = self.emitter();
         self.queue(Lane::Feed(None), async move {
             match missed(&hub, since, &emit).await {
@@ -629,9 +638,9 @@ impl Actor {
                     && session.stream.is_none()
                 {
                     let stream = owner_stream(session.hub.clone());
-                    if let Some(task) = &session.watch {
+                    if !session.watch.is_empty() {
                         stream.send(ClientFrame::Watch {
-                            task: Some(task.clone()),
+                            tasks: session.watch.clone(),
                         });
                     }
                     session.stream = Some(stream);
@@ -819,6 +828,14 @@ async fn perform(
             let content = hub.read_file(&path).await?;
             emit(Message::File { path, content });
         }
+        Command::Look(request) => {
+            let seen = match hub.look(&request).await {
+                Err(Error::Unauthorized) => return Err(Error::Unauthorized),
+                // Said where the answer would show, not in a passing notice.
+                seen => seen.map_err(|error| why_unseen(&error)),
+            };
+            emit(Message::Looked { request, seen });
+        }
         Command::UploadMedia { name, bytes } => {
             let url = hub.upload_media(content_type(&name), bytes).await?;
             emit(Message::MediaUploaded { name, url });
@@ -901,7 +918,7 @@ fn action(command: &Command) -> &'static str {
         Command::SaveProject(_) => text::DO_SAVE_PROJECT.get(),
         Command::DeleteProject { .. } => text::DO_DELETE_PROJECT.get(),
         Command::ListFiles { .. } => text::DO_LIST_FILES.get(),
-        Command::ReadFile { .. } => text::DO_READ_FILE.get(),
+        Command::ReadFile { .. } | Command::Look(_) => text::DO_READ_FILE.get(),
         Command::UploadMedia { .. } => text::DO_UPLOAD.get(),
         Command::LoadMedia { .. } => text::DO_LOAD_MEDIA.get(),
         Command::LoadSecrets => text::DO_LOAD_SECRETS.get(),
@@ -913,6 +930,21 @@ fn action(command: &Command) -> &'static str {
         Command::NewGithubSecret => text::DO_GITHUB_SECRET.get(),
         Command::LoadDeliveries { .. } => text::DO_LOAD_DELIVERIES.get(),
         Command::ReplayDelivery { .. } => text::DO_REPLAY.get(),
+    }
+}
+
+/// Why a machine did not say what is in a workspace.
+fn why_unseen(error: &Error) -> String {
+    let code = match error {
+        Error::Api { code, .. } => code.as_str(),
+        _ => "",
+    };
+    match code {
+        "host_offline" => text::HOST_AWAY.get().to_owned(),
+        "host_silent" => text::HOST_SILENT.get().to_owned(),
+        // A Worker from before there were looks.
+        "not_found" => text::HUB_TOO_OLD.get().to_owned(),
+        _ => why(error),
     }
 }
 

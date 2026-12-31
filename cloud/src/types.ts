@@ -77,9 +77,17 @@ export type OwnerFrame =
   | { type: "settings_changed" }
   | { type: "delivery"; data: DeliveryView };
 
-export type ClientFrame = { type: "watch"; task: string | null };
+export type ClientFrame = { type: "watch"; tasks: string[] };
 
-export type HostFrame = { type: "inbox" } | { type: "files" } | { type: "watch"; tasks: string[] };
+export type HostFrame =
+  | { type: "inbox" }
+  | { type: "files" }
+  | { type: "watch"; tasks: string[] }
+  | { type: "look"; id: string; task: string; look: Look };
+
+// workspace.rs; a machine's answer, `Seen`, passes through unread
+
+export type Look = { type: "workspace" } | { type: "folder"; path: string } | { type: "file"; path: string };
 
 // op.rs
 

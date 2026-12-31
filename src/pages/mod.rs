@@ -4,6 +4,7 @@
 pub mod automation;
 pub mod board;
 pub mod chat;
+pub mod files;
 pub mod hosts;
 pub mod login;
 pub mod overview;
@@ -26,7 +27,7 @@ use crate::{
     shell::{Intent, Link},
     state::{Changes, Command, Store, TaskQuery},
     text,
-    ui::element,
+    ui::{element, find_within},
 };
 
 /// The folder of the data folder the reports page lists.
@@ -70,6 +71,12 @@ pub enum Page {
     ProjectSettings(String),
     /// By id.
     Task(String),
+    /// A file in the workspace a task has on a machine.
+    File {
+        host: String,
+        task: String,
+        path: String,
+    },
     Automation,
     Reports,
     Hosts,
@@ -83,6 +90,7 @@ impl Page {
     pub fn load(&self) -> Vec<Command> {
         match self {
             Self::Task(id) => vec![Command::LoadTask { id: id.clone() }],
+            Self::File { host, task, path } => files::looks(host, task, path),
             Self::Overview(Mode::List) => vec![load_tasks(None)],
             Self::Project(slug, Mode::List) => vec![load_tasks(Some(slug.clone()))],
             Self::Automation => vec![
@@ -122,6 +130,10 @@ pub struct Ctx<'a> {
 pub trait View {
     /// Patches what `changes` touched; called once right after the mount.
     fn update(&mut self, doc: &mut Document, ctx: &Ctx, changes: Changes);
+
+    /// Someone asked for this page, maybe for a `card` on it: brings what he
+    /// came for in sight.
+    fn reveal(&mut self, _doc: &mut Document, _card: Option<&str>) {}
 }
 
 /// Builds `page` into the empty `bar` and `view`.
@@ -142,6 +154,13 @@ pub fn mount(
             doc, bar, view, link, slug,
         )),
         Page::Task(id) => Box::new(task::TaskPage::mount(doc, bar, view, link, id)),
+        Page::File { host, task, path } => Box::new(files::Files::mount(
+            doc,
+            bar,
+            view,
+            link,
+            (host, task, path),
+        )),
         Page::Automation => Box::new(automation::Automation::mount(doc, bar, view, link)),
         Page::Reports => Box::new(reports::Reports::mount(doc, bar, view, link)),
         Page::Hosts => Box::new(hosts::Hosts::mount(doc, bar, view, link)),
@@ -196,7 +215,7 @@ fn view_switch(
         let SegmentedAction::Select(value) = action;
         if let Some(mode) = Mode::ALL.into_iter().find(|mode| mode.value() == value) {
             link.send(doc, Intent::Open(page(mode)));
-            focus_chosen_view(doc);
+            focus_chosen_view(doc, bar);
         }
         true
     });
@@ -205,8 +224,8 @@ fn view_switch(
 
 /// The new page replaced the switch under the focus; its own takes it over, so
 /// that the arrows go on.
-fn focus_chosen_view(doc: &mut Document) {
-    let Some(switch) = doc.get_element_by_id("view-switch") else {
+fn focus_chosen_view(doc: &mut Document, bar: NodeId) {
+    let Some(switch) = find_within(doc, bar, "view-switch") else {
         return;
     };
     let chosen = doc.children(switch).iter().copied().find(|&segment| {

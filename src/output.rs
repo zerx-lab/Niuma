@@ -97,7 +97,7 @@ fn with_paths(output: &str) -> String {
 }
 
 /// The extension of `path`, which may end in `:line`; it names the language.
-fn extension(path: &str) -> &str {
+pub fn extension(path: &str) -> &str {
     let path = match path.rsplit_once(':') {
         Some((path, line)) if line.bytes().all(|b| b.is_ascii_digit()) => path,
         _ => path,

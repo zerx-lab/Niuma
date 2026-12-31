@@ -1,9 +1,8 @@
-//! The frame around every page: the sidebar (a drawer on a narrow window), the
-//! bar with the history and the page's header, the command palette, the dialogs
+//! The frame around the pages: the sidebar (a drawer on a narrow window), the
+//! tiles the pages are in, GitHub beside them, the command palette, the dialogs
 //! for new work, and the flow of changes from the backend into the views.
 
 use std::{
-    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
@@ -16,11 +15,11 @@ use brayer::{
     icons::{AnyIcon, Icon},
     kit::{
         Dialog, DialogHandle, DialogSize, FieldAction, FieldHandle, IconButton, Menu, MenuItem,
-        Palette, PaletteAfter, PaletteHandle, PaletteRow, PaletteSource, Segmented,
+        Palette, PaletteAfter, PaletteHandle, PaletteRow, PaletteSource, Scrollbar, Segmented,
         SegmentedAction, Select, SelectOption, TextArea, TextAreaHandle, TextField, Theme,
         ToastLevel, toast_level,
     },
-    ui::{Document, EventKind, Handle, Key, NodeId, Tag, css::Length, ui},
+    ui::{Document, Event, EventKind, Handle, Key, NodeId, ScrollBehavior, Tag, css::Length, ui},
     window::{Wake, system::Notification},
 };
 use jiff::{SignedDuration, Timestamp, civil, tz::TimeZone};
@@ -39,10 +38,11 @@ use crate::{
     lightbox,
     markdown::CommitLink,
     notify::{self, Notifier},
-    pages::{self, Ctx, Mode, Page, View, board::Grouping, settings::Section},
+    pages::{Ctx, Mode, Page, board::Grouping, settings::Section},
     panels::{self, Panel, Resize},
     state::{self, Backend, Changes, Command, Connection, Group, Message, Store},
     text,
+    tiles::{Axis, Tiles, Toward},
     ui::{
         Dot, Keyed, clock, element, hold_text, project_dot, seconds_since, set_project_color,
         set_state_dot, state_dot, text_element,
@@ -55,11 +55,28 @@ const NARROW: f32 = 760.0;
 const CLOCK_MS: f64 = 30_000.0;
 /// The hour `休息到明早` ends at, when the default rest hours end.
 const MORNING_HOUR: i8 = 9;
+/// What scrolls and has no scrollbar of its own.
+const SCROLLERS: &str = ".view, .side-nav, .inbox, .board-scroll, .tasks-scroll, .task-facts, \
+                         .auto-body, .report-list, .report-main, .file-side, .file-main, \
+                         .section-scroll";
 
 /// What the owner asks of the shell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Intent {
     Open(Page),
+    /// Opens the page a card is on, at the card with this id.
+    OpenCard(Page, String),
+    /// Carries this out in a new tile, when it opens a page.
+    Beside(Box<Intent>),
+    /// Gives half of the current tile to a new one.
+    SplitTile(Axis),
+    /// Closes the current tile, or GitHub when that has the focus.
+    CloseTile,
+    /// The tile with this id is the current one.
+    FocusTile(u32),
+    FocusGitHub,
+    /// Goes to what is next to the current tile.
+    FocusToward(Toward),
     /// Opens the overview, or a project by slug, in the view it was left in.
     Visit(Option<String>),
     /// Shows the work of the overview or the project on screen in this view.
@@ -182,6 +199,7 @@ struct Prefs {
     sidebar_width: Option<f32>,
     facts_width: Option<f32>,
     github_width: Option<f32>,
+    reports_width: Option<f32>,
     github_diff: DiffLayout,
     folded: BTreeSet<String>,
     read: BTreeMap<String, Timestamp>,
@@ -215,12 +233,13 @@ impl Prefs {
         std::fs::rename(part, path)
     }
 
-    /// Whether a panel was closed; GitHub starts closed every time.
+    /// Whether a panel was closed; GitHub starts closed every time, and the
+    /// list of reports never closes.
     fn hidden(&mut self, panel: Panel) -> Option<&mut bool> {
         match panel {
             Panel::Sidebar => Some(&mut self.sidebar_hidden),
             Panel::Facts => Some(&mut self.facts_hidden),
-            Panel::GitHub => None,
+            Panel::GitHub | Panel::Reports => None,
         }
     }
 
@@ -229,6 +248,7 @@ impl Prefs {
             Panel::Sidebar => &mut self.sidebar_width,
             Panel::Facts => &mut self.facts_width,
             Panel::GitHub => &mut self.github_width,
+            Panel::Reports => &mut self.reports_width,
         }
     }
 }
@@ -259,11 +279,27 @@ impl Hub {
 pub struct Link(Weak<Hub>);
 
 impl Link {
+    /// One without a shell: what is sent goes nowhere.
+    #[cfg(test)]
+    pub fn nowhere() -> Self {
+        Self(Weak::new())
+    }
+
     pub fn send(&self, doc: &mut Document, intent: Intent) {
         if let Some(hub) = self.0.upgrade() {
             hub.queue.borrow_mut().push_back(intent);
             hub.drain(doc);
         }
+    }
+
+    /// Follows a link clicked with `ev`: with ⌘ into a new tile.
+    pub fn go(&self, doc: &mut Document, ev: &Event, intent: Intent) {
+        let intent = if ev.mods.primary {
+            Intent::Beside(Box::new(intent))
+        } else {
+            intent
+        };
+        self.send(doc, intent);
     }
 }
 
@@ -329,17 +365,15 @@ impl Frame {
     /// The height of a title bar whose middle is that of the bar's first row,
     /// which is where the traffic lights go.
     pub fn titlebar_height(&self, doc: &mut Document) -> f64 {
-        let Nodes {
-            toggle, bar_page, ..
-        } = self.0.shell.borrow().nodes;
-        // On a phone the bar may have a second row, so the button is measured;
-        // signed out there is none.
-        let button = doc.rect(toggle).raw();
-        let row = if button.h > 0.0 {
-            button
-        } else {
-            doc.rect(bar_page).raw()
-        };
+        let shell = self.0.shell.borrow();
+        // On a phone the bar may have a second row, so the button is measured,
+        // which only one tile shows; signed out there is none.
+        let button = shell
+            .tiles
+            .iter()
+            .map(|tile| doc.rect(tile.nodes.toggle).raw())
+            .find(|button| button.h > 0.0);
+        let row = button.unwrap_or_else(|| doc.rect(shell.tiles.current().nodes.bar).raw());
         f64::from(row.center().y * 2.0)
     }
 
@@ -362,18 +396,6 @@ impl Frame {
         }
         self.0.drain(doc);
     }
-}
-
-#[derive(Clone, Copy)]
-struct Nodes {
-    app: NodeId,
-    toggle: NodeId,
-    back: NodeId,
-    forward: NodeId,
-    bar_page: NodeId,
-    offline: NodeId,
-    view: NodeId,
-    main: NodeId,
 }
 
 /// The fields of the open dialog.
@@ -407,13 +429,12 @@ struct Shell {
     clock_at: f64,
     /// When the latest timer asked for is due.
     timer_at: f64,
-    page: Page,
-    back: Vec<Page>,
-    forward: Vec<Page>,
-    view: Box<dyn View>,
-    nodes: Nodes,
+    app: NodeId,
+    tiles: Tiles,
     sidebar: Sidebar,
     split: Split,
+    /// GitHub has the focus and not the current tile.
+    on_github: bool,
     /// Where the split asks GitHub.
     github: GitHubSource,
     wake: Option<Wake>,
@@ -422,8 +443,8 @@ struct Shell {
     dialog: Option<(DialogHandle, Form)>,
     /// The width the held edge of a panel was dragged to, before any limit.
     dragged: Option<f32>,
-    /// The task whose transcript is watched.
-    watched: Option<String>,
+    /// The tasks whose transcripts are watched.
+    watched: BTreeSet<String>,
     /// The cards that waited at the last status; none before the first.
     cards: Option<BTreeSet<String>>,
     notifier: Notifier,
@@ -455,6 +476,7 @@ impl Shell {
         // when the language changes.
         let body = doc.body();
         shortcuts(doc, &link);
+        Scrollbar::adopt(doc, body, SCROLLERS);
         let opens = link.clone();
         doc.on_action::<LinkOpen>(body, move |doc, open| {
             opens.send(doc, Intent::OpenUrl(open.href.clone()));
@@ -493,19 +515,20 @@ impl Shell {
         doc.set_attr(app, "id", "app");
         for panel in Panel::ALL {
             set_width(doc, app, panel, *prefs.width(panel));
-            let hidden = prefs.hidden(panel).is_none_or(|hidden| *hidden);
+            let hidden = prefs
+                .hidden(panel)
+                .map_or(panel == Panel::GitHub, |hidden| *hidden);
             doc.toggle_class(app, panel.hidden_class(), hidden);
         }
         let entries = Entries::default();
-        let (nodes, sidebar, palette) = build(doc, &link, app, &entries);
-        let split = Split::mount(doc, nodes.main, &link, github.clone(), prefs.github_diff);
-
+        let (main, sidebar, palette) = build(doc, &link, app, &entries);
         let page = Page::Overview(prefs.overview);
-        let mounted = pages::mount(doc, &page, nodes.bar_page, nodes.view, &link);
         let mut backend = backend;
         for command in page.load() {
             backend.send(command);
         }
+        let tiles = Tiles::mount(doc, app, main, &link, page);
+        let split = Split::mount(doc, main, &link, github.clone(), prefs.github_diff);
         let now = backend.now(0.0);
         let mut shell = Self {
             link,
@@ -518,26 +541,23 @@ impl Shell {
             now,
             clock_at: 0.0,
             timer_at: 0.0,
-            page,
-            back: Vec::new(),
-            forward: Vec::new(),
-            view: mounted,
-            nodes,
+            app,
+            tiles,
             sidebar,
             split,
+            on_github: false,
             github,
             wake: None,
             palette,
             entries,
             dialog: None,
             dragged: None,
-            watched: None,
+            watched: BTreeSet::new(),
             cards: None,
             notifier: Notifier::new(now),
             access,
             requests: Vec::new(),
         };
-        shell.history_buttons(doc);
         shell.render(doc, Changes::default());
         // What the backend can answer at once shows in the first frame.
         shell.pump(doc);
@@ -566,7 +586,7 @@ impl Shell {
         }
         self.follow_language(doc);
         // The login page says its failures itself, next to the field.
-        if self.page != Page::Login
+        if *self.tiles.page() != Page::Login
             && let Some(failure) = self.store.failure.take()
         {
             toast_level(doc, ToastLevel::Error, text::FAILED.get(), &failure);
@@ -633,16 +653,15 @@ impl Shell {
         }
     }
 
-    /// Builds the frame and the page again from what the shell holds, so that
-    /// every word is in the language now set. Drafts outlive the page; scroll
+    /// Builds the frame and the pages again from what the shell holds, so that
+    /// every word is in the language now set. Drafts outlive the pages; scroll
     /// offsets and the focus are put back.
     fn rebuild(&mut self, doc: &mut Document) {
-        let app = self.nodes.app;
+        let app = self.app;
         let mut offsets = Vec::new();
         scroll_offsets(doc, app, &mut Vec::new(), &mut offsets);
-        let focused = doc
-            .focused()
-            .and_then(|node| doc.attr(node, "id")?.text().map(Cow::into_owned));
+        let focused = doc.focused().and_then(|node| path_to(doc, app, node));
+        let layout = self.tiles.take(doc);
 
         lightbox::close(doc);
         self.palette.close(doc);
@@ -653,11 +672,13 @@ impl Shell {
         }
         let more = std::mem::take(&mut self.sidebar.more);
         let beside = self.split.target();
-        (self.nodes, self.sidebar, self.palette) = build(doc, &self.link, app, &self.entries);
+        let main;
+        (main, self.sidebar, self.palette) = build(doc, &self.link, app, &self.entries);
         self.sidebar.more = more;
+        self.tiles = Tiles::restore(doc, app, main, &self.link, layout);
         self.split = Split::mount(
             doc,
-            self.nodes.main,
+            main,
             &self.link,
             self.github.clone(),
             self.prefs.github_diff,
@@ -670,18 +691,23 @@ impl Shell {
             let expanded = doc.has_class(app, "github-expanded");
             self.split.show_expanded(doc, expanded);
         }
-        self.show(doc);
+        let loads: Vec<Command> = self
+            .tiles
+            .iter()
+            .flat_map(|tile| tile.trail.page.load())
+            .collect();
+        for command in loads {
+            self.backend.send(command);
+        }
+        self.render(doc, Changes::default());
 
         doc.after_layout(app, move |doc| {
             for (path, left, top) in &offsets {
-                let node = path
-                    .iter()
-                    .try_fold(app, |node, &at| doc.children(node).get(at).copied());
-                if let Some(node) = node {
-                    doc.set_scroll(node, *left, *top);
+                if let Some(node) = at_path(doc, app, path) {
+                    doc.scroll_to(node, *left, *top, ScrollBehavior::Instant);
                 }
             }
-            if let Some(node) = focused.as_deref().and_then(|id| doc.get_element_by_id(id)) {
+            if let Some(node) = focused.and_then(|path| at_path(doc, app, &path)) {
                 doc.focus(node);
             }
         });
@@ -717,17 +743,17 @@ impl Shell {
     /// Goes to or from the login page as the connection says.
     fn switch_login(&mut self, doc: &mut Document) -> bool {
         let signed_out = self.store.connection == Connection::SignedOut;
-        if signed_out == (self.page == Page::Login) {
+        if signed_out == (*self.tiles.page() == Page::Login) {
             return false;
         }
-        self.page = if signed_out {
+        let page = if signed_out {
             Page::Login
         } else {
             Page::Overview(self.prefs.overview)
         };
-        self.back.clear();
-        self.forward.clear();
-        doc.toggle_class(self.nodes.app, "signed-out", signed_out);
+        self.tiles.close_others(doc);
+        self.tiles.current_mut().trail = page.into();
+        doc.toggle_class(self.app, "signed-out", signed_out);
         true
     }
 
@@ -749,39 +775,45 @@ impl Shell {
     }
 
     fn render(&mut self, doc: &mut Document, changes: Changes) {
-        let read = match &self.page {
-            Page::Chat => self.store.mark_read(None),
-            Page::Project(slug, Mode::Main) => self.store.mark_read(Some(slug)),
-            _ => false,
-        };
+        let mut read = false;
+        let online = self.store.connection != Connection::Offline;
+        for tile in self.tiles.iter() {
+            read |= match &tile.trail.page {
+                Page::Chat => self.store.mark_read(None),
+                Page::Project(slug, Mode::Main) => self.store.mark_read(Some(slug)),
+                _ => false,
+            };
+            doc.set_attr(tile.nodes.offline, "hidden", online);
+        }
         if read {
             self.prefs.read.clone_from(&self.store.read);
             self.save(doc);
         }
-        doc.set_attr(
-            self.nodes.offline,
-            "hidden",
-            self.store.connection != Connection::Offline,
-        );
-        self.sidebar.update(
-            doc,
-            &self.link,
-            &self.store,
-            self.now,
-            &self.page,
-            &self.prefs.folded,
-        );
+        self.draw_sidebar(doc);
         let ctx = Ctx {
             store: &self.store,
             now: self.now,
             grouping: self.prefs.board,
             alerts: self.alerts(),
         };
-        self.view.update(doc, &ctx, changes);
+        for tile in self.tiles.iter_mut() {
+            tile.view.update(doc, &ctx, changes);
+        }
         if self.palette.is_open(doc) && !changes.is_empty() {
             self.fill_palette();
             self.palette.relist(doc);
         }
+    }
+
+    fn draw_sidebar(&mut self, doc: &mut Document) {
+        self.sidebar.update(
+            doc,
+            &self.link,
+            &self.store,
+            self.now,
+            self.tiles.page(),
+            &self.prefs.folded,
+        );
     }
 
     fn save(&self, doc: &mut Document) {
@@ -799,7 +831,7 @@ impl Shell {
 
     fn handle(&mut self, doc: &mut Document, intent: Intent) {
         // Nothing but the login itself works before it.
-        if self.page == Page::Login && !matches!(intent, Intent::Ask(_)) {
+        if *self.tiles.page() == Page::Login && !matches!(intent, Intent::Ask(_)) {
             return;
         }
         match intent {
@@ -837,9 +869,8 @@ impl Shell {
             }
             Intent::CloseGitHub => self.close_github(doc),
             Intent::ExpandGitHub => {
-                let expanded = !doc.has_class(self.nodes.app, "github-expanded");
-                doc.toggle_class(self.nodes.app, "github-expanded", expanded);
-                self.split.show_expanded(doc, expanded);
+                let expanded = !doc.has_class(self.app, "github-expanded");
+                self.expand_github(doc, expanded);
             }
             Intent::GitHubChanged => self.split.name(doc),
             Intent::GitHubDiff(diff) => {
@@ -849,7 +880,7 @@ impl Shell {
             Intent::PickFiles(node) => self.request(doc, Request::PickFiles(node)),
             Intent::OpenNotification(id) => {
                 if let Some(page) = self.notifier.target(&id) {
-                    self.open(doc, page);
+                    self.open(doc, page, None);
                 }
             }
             Intent::Notifications(true) => {
@@ -868,26 +899,40 @@ impl Shell {
                 self.request(doc, Request::Notify(test));
             }
             Intent::NotificationSettings => self.request(doc, Request::NotificationSettings),
-            Intent::Open(page) => self.open(doc, page),
+            Intent::Open(page) => self.open(doc, page, None),
+            Intent::OpenCard(page, card) => self.open(doc, page, Some(&card)),
             Intent::Visit(project) => {
-                let page = match project {
-                    None => Page::Overview(self.prefs.overview),
-                    Some(slug) => {
-                        let mode = self.prefs.views.get(&slug).copied().unwrap_or_default();
-                        Page::Project(slug, mode)
-                    }
-                };
-                self.open(doc, page);
+                let page = self.visited(project);
+                self.open(doc, page, None);
             }
+            Intent::Beside(intent) => match *intent {
+                Intent::Open(page) | Intent::OpenCard(page, _) => self.open_beside(doc, page),
+                Intent::Visit(project) => {
+                    let page = self.visited(project);
+                    self.open_beside(doc, page);
+                }
+                other => self.handle(doc, other),
+            },
+            Intent::SplitTile(axis) => self.split_tile(doc, axis),
+            Intent::CloseTile if self.on_github => self.close_github(doc),
+            Intent::CloseTile => {
+                self.tiles.close(doc);
+                self.watch();
+                self.tiles.take_focus(doc);
+                self.draw_sidebar(doc);
+            }
+            Intent::FocusTile(id) => self.focus_tile(doc, id),
+            Intent::FocusGitHub => self.focus_github(doc, true),
+            Intent::FocusToward(toward) => self.focus_toward(doc, toward),
             Intent::View(mode) => {
-                let page = match &self.page {
+                let page = match self.tiles.page() {
                     Page::Overview(_) => Page::Overview(mode),
                     Page::Project(slug, _) | Page::ProjectSettings(slug) => {
                         Page::Project(slug.clone(), mode)
                     }
                     _ => return,
                 };
-                self.open(doc, page);
+                self.open(doc, page, None);
             }
             Intent::Group(grouping) => {
                 self.prefs.board = grouping;
@@ -895,21 +940,23 @@ impl Shell {
                 self.render(doc, Changes::default());
             }
             Intent::Back => {
-                if let Some(page) = self.back.pop() {
-                    self.forward.push(std::mem::replace(&mut self.page, page));
+                let trail = &mut self.tiles.current_mut().trail;
+                if let Some(page) = trail.back.pop() {
+                    trail.forward.push(std::mem::replace(&mut trail.page, page));
                     self.show(doc);
                 }
             }
             Intent::Forward => {
-                if let Some(page) = self.forward.pop() {
-                    self.back.push(std::mem::replace(&mut self.page, page));
+                let trail = &mut self.tiles.current_mut().trail;
+                if let Some(page) = trail.forward.pop() {
+                    trail.back.push(std::mem::replace(&mut trail.page, page));
                     self.show(doc);
                 }
             }
             Intent::ToggleSidebar => {
                 if doc.viewport.w < NARROW {
-                    let open = doc.has_class(self.nodes.app, "drawer-open");
-                    doc.toggle_class(self.nodes.app, "drawer-open", !open);
+                    let open = doc.has_class(self.app, "drawer-open");
+                    doc.toggle_class(self.app, "drawer-open", !open);
                 } else {
                     self.toggle_panel(doc, Panel::Sidebar);
                 }
@@ -958,7 +1005,7 @@ impl Shell {
     /// others its text links to. A text that leads to none may be about any
     /// project.
     fn repos_of(&self, link: &CommitLink, task: Option<&str>, project: Option<&str>) -> Vec<Repo> {
-        let (page_task, page_project) = match &self.page {
+        let (page_task, page_project) = match self.tiles.page() {
             Page::Task(id) => (Some(id.as_str()), None),
             Page::Project(slug, _) => (None, Some(slug.as_str())),
             _ => (None, None),
@@ -1005,15 +1052,27 @@ impl Shell {
     /// Shows a page of GitHub beside the page.
     fn open_github(&mut self, doc: &mut Document, target: Target) {
         self.close_drawer(doc);
-        doc.remove_class(self.nodes.app, Panel::GitHub.hidden_class());
+        doc.remove_class(self.app, Panel::GitHub.hidden_class());
         self.split.open(doc, target);
+        self.focus_github(doc, true);
+    }
+
+    fn expand_github(&mut self, doc: &mut Document, expanded: bool) {
+        doc.toggle_class(self.app, "github-expanded", expanded);
+        self.split.show_expanded(doc, expanded);
+    }
+
+    /// GitHub takes the focus from the current tile, or gives it back.
+    fn focus_github(&mut self, doc: &mut Document, on: bool) {
+        self.on_github = on && !doc.has_class(self.app, Panel::GitHub.hidden_class());
+        doc.toggle_class(self.app, "on-github", self.on_github);
     }
 
     fn close_github(&mut self, doc: &mut Document) {
-        let app = self.nodes.app;
+        let app = self.app;
         doc.add_class(app, Panel::GitHub.hidden_class());
-        doc.remove_class(app, "github-expanded");
-        self.split.show_expanded(doc, false);
+        self.expand_github(doc, false);
+        self.focus_github(doc, false);
         // Its pictures go with it.
         lightbox::close(doc);
         self.split.close(doc);
@@ -1030,14 +1089,14 @@ impl Shell {
         let hidden = *hidden;
         if !hidden {
             // The drag that closed it left it at its narrowest.
-            set_width(doc, self.nodes.app, panel, *self.prefs.width(panel));
+            set_width(doc, self.app, panel, *self.prefs.width(panel));
         }
-        doc.toggle_class(self.nodes.app, panel.hidden_class(), hidden);
+        doc.toggle_class(self.app, panel.hidden_class(), hidden);
         self.save(doc);
     }
 
     fn resize(&mut self, doc: &mut Document, panel: Panel, resize: Resize) {
-        let app = self.nodes.app;
+        let app = self.app;
         if let Resize::To(width) = resize {
             self.dragged = Some(width);
             doc.add_class(app, "resizing");
@@ -1072,49 +1131,143 @@ impl Shell {
         doc.after_for(body, 0.0, |_| {});
     }
 
-    fn open(&mut self, doc: &mut Document, page: Page) {
-        if page == self.page {
-            self.close_drawer(doc);
-            return;
-        }
-        self.back.push(std::mem::replace(&mut self.page, page));
-        self.forward.clear();
-        self.show(doc);
-    }
-
-    /// Replaces the header and the view with those of the current page; what
-    /// the last page owned goes with its nodes.
-    fn show(&mut self, doc: &mut Document) {
-        let Nodes { bar_page, view, .. } = self.nodes;
-        for parent in [bar_page, view] {
-            for child in doc.children(parent).to_vec() {
-                doc.remove(child);
+    /// The page of the overview, or of a project, in the view it was left in.
+    fn visited(&self, project: Option<String>) -> Page {
+        match project {
+            None => Page::Overview(self.prefs.overview),
+            Some(slug) => {
+                let mode = self.prefs.views.get(&slug).copied().unwrap_or_default();
+                Page::Project(slug, mode)
             }
         }
-        doc.set_scroll(view, 0.0, 0.0);
-        self.view = pages::mount(doc, &self.page, bar_page, view, &self.link);
-        for command in self.page.load() {
+    }
+
+    /// Goes to the tile that shows `page`, else opens it in the current one;
+    /// either way at what its reader comes for, or at the `card`.
+    fn open(&mut self, doc: &mut Document, page: Page, card: Option<&str>) {
+        self.leave_github(doc);
+        if let Some(id) = self.tiles.showing(&page) {
+            self.tiles.select(doc, id);
+            self.close_drawer(doc);
+        } else {
+            let trail = &mut self.tiles.current_mut().trail;
+            trail.back.push(std::mem::replace(&mut trail.page, page));
+            trail.forward.clear();
+            self.show(doc);
+        }
+        self.tiles.current_mut().view.reveal(doc, card);
+        self.render(doc, Changes::default());
+    }
+
+    /// Opens `page` in a tile of its own, as far as there is room.
+    fn open_beside(&mut self, doc: &mut Document, page: Page) {
+        let axis = [Axis::Across, Axis::Down]
+            .into_iter()
+            .find(|&axis| self.may_split(doc, axis));
+        match axis {
+            Some(axis) if self.tiles.showing(&page).is_none() => {
+                self.leave_github(doc);
+                self.tiles.split(doc, axis, page);
+                self.shown(doc);
+            }
+            _ => self.open(doc, page, None),
+        }
+    }
+
+    /// A phone shows one tile at a time, so it makes no others.
+    fn may_split(&self, doc: &mut Document, axis: Axis) -> bool {
+        doc.viewport.w >= NARROW && self.tiles.has_room(doc, axis)
+    }
+
+    fn split_tile(&mut self, doc: &mut Document, axis: Axis) {
+        if !self.may_split(doc, axis) {
+            toast_level(
+                doc,
+                ToastLevel::Info,
+                text::TILE_NO_ROOM.get(),
+                text::TILE_NO_ROOM_NOTE.get(),
+            );
+            return;
+        }
+        self.leave_github(doc);
+        let page = Page::Overview(self.prefs.overview);
+        self.tiles.split(doc, axis, page);
+        self.shown(doc);
+        self.tiles.take_focus(doc);
+    }
+
+    /// The focus goes to the tiles, which show again if GitHub had their room.
+    fn leave_github(&mut self, doc: &mut Document) {
+        self.focus_github(doc, false);
+        if doc.has_class(self.app, "github-expanded") {
+            self.expand_github(doc, false);
+        }
+    }
+
+    fn focus_tile(&mut self, doc: &mut Document, id: u32) {
+        if self.on_github {
+            self.focus_github(doc, false);
+        }
+        if self.tiles.select(doc, id) {
+            self.draw_sidebar(doc);
+        }
+    }
+
+    fn focus_toward(&mut self, doc: &mut Document, toward: Toward) {
+        if self.on_github {
+            if toward == Toward::Left {
+                self.leave_github(doc);
+                self.tiles.take_focus(doc);
+            }
+        } else if let Some(id) = self.tiles.toward(toward) {
+            self.focus_tile(doc, id);
+            self.tiles.take_focus(doc);
+        } else if toward == Toward::Right {
+            self.focus_github(doc, true);
+            if self.on_github {
+                self.split.take_focus(doc);
+            }
+        }
+    }
+
+    /// The current tile shows the page now in its history.
+    fn show(&mut self, doc: &mut Document) {
+        self.tiles.show(doc);
+        self.shown(doc);
+    }
+
+    /// Loads and draws the page the current tile was just given.
+    fn shown(&mut self, doc: &mut Document) {
+        for command in self.tiles.page().load() {
             self.backend.send(command);
         }
-        let watched = match &self.page {
-            Page::Task(id) => Some(id.as_str()),
-            _ => None,
-        };
-        if watched != self.watched.as_deref() {
-            self.watched = watched.map(str::to_owned);
-            self.backend.send(Command::Watch {
-                task: self.watched.clone(),
-            });
-        }
+        self.watch();
         self.remember(doc);
         self.close_drawer(doc);
-        self.history_buttons(doc);
         self.render(doc, Changes::default());
+    }
+
+    /// Has the transcripts of the tasks on screen streamed, and no others.
+    fn watch(&mut self) {
+        let tasks: BTreeSet<String> = self
+            .tiles
+            .iter()
+            .filter_map(|tile| match &tile.trail.page {
+                Page::Task(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        if tasks != self.watched {
+            self.watched = tasks;
+            self.backend.send(Command::Watch {
+                tasks: self.watched.iter().cloned().collect(),
+            });
+        }
     }
 
     /// Keeps the view the current page shows, for the next visit.
     fn remember(&mut self, doc: &mut Document) {
-        let changed = match &self.page {
+        let changed = match self.tiles.page() {
             Page::Overview(mode) => std::mem::replace(&mut self.prefs.overview, *mode) != *mode,
             Page::Project(slug, mode) => {
                 let held = self.prefs.views.insert(slug.clone(), *mode);
@@ -1127,18 +1280,8 @@ impl Shell {
         }
     }
 
-    fn history_buttons(&self, doc: &mut Document) {
-        for (button, empty) in [
-            (self.nodes.back, self.back.is_empty()),
-            (self.nodes.forward, self.forward.is_empty()),
-        ] {
-            doc.set_attr(button, "disabled", empty);
-            doc.toggle_class(button, "dis", empty);
-        }
-    }
-
     fn close_drawer(&self, doc: &mut Document) {
-        doc.remove_class(self.nodes.app, "drawer-open");
+        doc.remove_class(self.app, "drawer-open");
     }
 
     fn apply_theme(&self, doc: &mut Document) {
@@ -1296,7 +1439,7 @@ impl Shell {
             ]
         }));
         let open = Intent::Open;
-        let pages: [(Icon, &str, &'static [&'static str], Intent); 10] = [
+        let pages: [(Icon, &str, &'static [&'static str], Intent); 12] = [
             (Icon::Grid, text::OVERVIEW.get(), &[], Intent::Visit(None)),
             (Icon::Message, text::TEAM_CHAT.get(), &[], open(Page::Chat)),
             (
@@ -1337,15 +1480,39 @@ impl Shell {
                 &["⌘", "B"],
                 Intent::ToggleSidebar,
             ),
+            (
+                Icon::Split,
+                text::TILE_SPLIT_RIGHT.get(),
+                &["⌘", "D"],
+                Intent::SplitTile(Axis::Across),
+            ),
+            (
+                Icon::SplitDown,
+                text::TILE_SPLIT_DOWN.get(),
+                &["⇧", "⌘", "D"],
+                Intent::SplitTile(Axis::Down),
+            ),
         ];
-        entries.extend(pages.map(|(icon, label, keys, intent)| Entry {
-            group: text::PALETTE_PAGES.get(),
-            icon,
-            label: label.to_owned(),
-            detail: String::new(),
-            keys,
-            intent,
-        }));
+        let close: (Icon, &str, &'static [&'static str], Intent) = (
+            Icon::X,
+            text::TILE_CLOSE_CURRENT.get(),
+            &["⌘", "W"],
+            Intent::CloseTile,
+        );
+        let close = (self.on_github || self.tiles.len() > 1).then_some(close);
+        entries.extend(
+            pages
+                .into_iter()
+                .chain(close)
+                .map(|(icon, label, keys, intent)| Entry {
+                    group: text::PALETTE_PAGES.get(),
+                    icon,
+                    label: label.to_owned(),
+                    detail: String::new(),
+                    keys,
+                    intent,
+                }),
+        );
     }
 
     /// Opens a dialog whose primary action submits, unless one is open.
@@ -1365,12 +1532,12 @@ impl Shell {
                 .size(DialogSize::Md)
                 .cancel(text::CANCEL.get())
                 .primary(primary, move |doc| link.send(doc, Intent::Submit))
-                .open(doc, self.nodes.app),
+                .open(doc, self.app),
         )
     }
 
     fn new_task(&mut self, doc: &mut Document, project: Option<String>) {
-        let project = project.unwrap_or_else(|| match &self.page {
+        let project = project.unwrap_or_else(|| match self.tiles.page() {
             Page::Project(slug, _) | Page::ProjectSettings(slug) => slug.clone(),
             Page::Task(id) => self
                 .store
@@ -1538,7 +1705,7 @@ impl Shell {
                 dialog.close(doc);
                 self.dialog = None;
                 if let Some(page) = page {
-                    self.open(doc, page);
+                    self.open(doc, page, None);
                 }
             }
         }
@@ -1600,68 +1767,22 @@ fn set_width(doc: &mut Document, app: NodeId, panel: Panel, wanted: Option<f32>)
         .var(panel.variable(), Length::Px(panel.width(wanted)));
 }
 
-/// The frame's elements inside `app`, and its palette, in the language now set.
+/// The frame's elements inside `app`, and its palette, in the language now
+/// set. The first is the empty one the tiles and GitHub go into.
 fn build(
     doc: &mut Document,
     link: &Link,
     app: NodeId,
     entries: &Entries,
-) -> (Nodes, Sidebar, PaletteHandle) {
+) -> (NodeId, Sidebar, PaletteHandle) {
     let (mut scrim, mut side) = (NodeId::default(), NodeId::default());
-    let (mut toggle, mut bar_nav) = (NodeId::default(), NodeId::default());
-    let (mut bar_page, mut view) = (NodeId::default(), NodeId::default());
-    let (mut offline, mut main) = (NodeId::default(), NodeId::default());
     ui!(retain doc, app =>
         <div id="scrim" class="scrim" ref={&mut scrim}/>
     );
     ui!(retain doc, app =>
         <aside id="side" class="side" ref={&mut side}/>
     );
-    ui!(retain doc, app =>
-        <main class="main" ref={&mut main}>
-            <section class="panel">
-                <header class="bar">
-                    <div class="bar-menu" ref={&mut toggle}/>
-                    <div class="bar-nav" ref={&mut bar_nav}/>
-                    <div class="bar-page" ref={&mut bar_page}/>
-                </header>
-                <div id="offline" class="bar-offline" role="status" hidden ref={&mut offline}>
-                    {text::DISCONNECTED.get()}
-                </div>
-                <div id="view" class="view" ref={&mut view}/>
-            </section>
-        </main>
-    );
-
-    let button = |doc: &mut Document, parent, id, icon, label, intent: Intent| {
-        let node = icon_button(doc, parent, id, icon, label);
-        on_click(doc, node, link, intent);
-        node
-    };
-    button(
-        doc,
-        toggle,
-        "toggle-sidebar",
-        Icon::Sidebar,
-        text::TOGGLE_SIDEBAR.get(),
-        Intent::ToggleSidebar,
-    );
-    let back = button(
-        doc,
-        bar_nav,
-        "nav-back",
-        Icon::ArrowLeft,
-        text::BACK.get(),
-        Intent::Back,
-    );
-    let forward = button(
-        doc,
-        bar_nav,
-        "nav-forward",
-        Icon::ArrowRight,
-        text::FORWARD.get(),
-        Intent::Forward,
-    );
+    let main = element(doc, app, Tag::Main, "main");
     on_click(doc, scrim, link, Intent::CloseDrawer);
 
     let sidebar = Sidebar::mount(doc, side, link);
@@ -1678,17 +1799,25 @@ fn build(
     })
     .mount(doc, body);
 
-    let nodes = Nodes {
-        app,
-        toggle,
-        back,
-        forward,
-        bar_page,
-        offline,
-        view,
-        main,
-    };
-    (nodes, sidebar, palette)
+    (main, sidebar, palette)
+}
+
+/// The child positions that lead from `root` to `node` in it.
+fn path_to(doc: &Document, root: NodeId, node: NodeId) -> Option<Vec<usize>> {
+    let mut path = Vec::new();
+    let mut at = node;
+    while at != root {
+        let parent = doc.parent(at)?;
+        path.push(doc.children(parent).iter().position(|&n| n == at)?);
+        at = parent;
+    }
+    path.reverse();
+    Some(path)
+}
+
+fn at_path(doc: &Document, root: NodeId, path: &[usize]) -> Option<NodeId> {
+    path.iter()
+        .try_fold(root, |node, &at| doc.children(node).get(at).copied())
 }
 
 /// The scrolled elements under `node`, each by the child positions leading to
@@ -1742,7 +1871,23 @@ fn shortcuts(doc: &mut Document, link: &Link) {
             }
             return;
         }
+        let toward = match ev.key {
+            Some(Key::Left) => Some(Toward::Left),
+            Some(Key::Right) => Some(Toward::Right),
+            Some(Key::Up) => Some(Toward::Up),
+            Some(Key::Down) => Some(Toward::Down),
+            _ => None,
+        };
+        if let Some(toward) = toward.filter(|_| ev.mods.alt) {
+            ev.prevent();
+            link.send(doc, Intent::FocusToward(toward));
+            return;
+        }
         let intent = match ev.key {
+            Some(Key::Char('d')) if ev.mods.shift => Intent::SplitTile(Axis::Down),
+            Some(Key::Char('d')) => Intent::SplitTile(Axis::Across),
+            // With nothing to close beside the page it closes the window.
+            Some(Key::Char('w')) if closes_tile(doc) => Intent::CloseTile,
             Some(Key::Char('k')) => Intent::Palette,
             Some(Key::Char('n')) => Intent::NewTask(None),
             Some(Key::Char('b')) => Intent::ToggleSidebar,
@@ -1759,10 +1904,16 @@ fn shortcuts(doc: &mut Document, link: &Link) {
     });
 }
 
+/// Whether a tile, or GitHub, can close and a page is left.
+fn closes_tile(doc: &Document) -> bool {
+    doc.get_element_by_id("app")
+        .is_some_and(|app| doc.has_class(app, "many") || doc.has_class(app, "on-github"))
+}
+
 fn on_click(doc: &mut Document, node: NodeId, link: &Link, intent: Intent) {
     let link = link.clone();
-    doc.on(node, EventKind::Click, move |doc, _| {
-        link.send(doc, intent.clone());
+    doc.on(node, EventKind::Click, move |doc, ev| {
+        link.go(doc, ev, intent.clone());
     });
 }
 
@@ -2179,7 +2330,7 @@ fn mount_group(doc: &mut Document, link: &Link, group: &Group) -> (NodeId, Group
     )
 }
 
-fn mount_row(doc: &mut Document, link: &Link, id: String, page: Page) -> (NodeId, RowNodes) {
+fn mount_row(doc: &mut Document, link: &Link, id: String, intent: Intent) -> (NodeId, RowNodes) {
     let row = doc.create(Tag::Button);
     doc.add_class(row, "row");
     doc.set_attr(row, "id", id);
@@ -2188,7 +2339,7 @@ fn mount_row(doc: &mut Document, link: &Link, id: String, page: Page) -> (NodeId
     let time = element(doc, row, Tag::Span, "aside");
     let moon = element(doc, row, Tag::Span, "aside");
     doc.mount_component::<AnyIcon>(moon, Icon::Moon.to_any());
-    on_click(doc, row, link, Intent::Open(page));
+    on_click(doc, row, link, intent);
     (
         row,
         RowNodes {
@@ -2288,7 +2439,10 @@ impl Draw<'_> {
             list.node,
             cards,
             |card| card.id.as_str(),
-            |doc, card| mount_row(doc, self.link, format!("card-{}", card.id), page(card)),
+            |doc, card| {
+                let intent = Intent::OpenCard(page(card), card.id.clone());
+                mount_row(doc, self.link, format!("card-{}", card.id), intent)
+            },
             |doc, node, row, card| {
                 set_state_dot(doc, row.dot, Dot::Card);
                 doc.set_text(row.label, &card.question);
@@ -2309,7 +2463,12 @@ impl Draw<'_> {
             |task| task.id.as_str(),
             |doc, task| {
                 let page = Page::Task(task.id.clone());
-                mount_row(doc, self.link, format!("row-{}", task.id), page)
+                mount_row(
+                    doc,
+                    self.link,
+                    format!("row-{}", task.id),
+                    Intent::Open(page),
+                )
             },
             |doc, node, row, task| {
                 set_state_dot(doc, row.dot, Dot::from(task.state));

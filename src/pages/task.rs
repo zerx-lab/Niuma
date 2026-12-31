@@ -1,8 +1,10 @@
 //! A task's page: where it stands and what can be done about it, its facts,
 //! what happened on it so far, the card it waits on, and the composer, which
-//! stays at the bottom.
+//! stays at the bottom. All but the facts and the composer scroll in one
+//! column, which opens at what is to be answered or happened last.
 
 mod timeline;
+mod workspace;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -20,7 +22,10 @@ use niuma_core::{
     rest,
 };
 
-use self::timeline::{Happened, Jump, Run, Timeline, hold_end, split_body};
+use self::{
+    timeline::{Happened, Jump, Run, Timeline, split_body},
+    workspace::Workspace,
+};
 use super::{
     Ctx, Page, View,
     tasks::{TaskRow, member_name, runtime_name},
@@ -29,6 +34,7 @@ use crate::{
     agent::{Agent, AgentLine},
     card::Card,
     compose::ComposeBox,
+    follow::Follow,
     github::{Reference, references},
     markdown::Markdown,
     panels::{self, Panel},
@@ -40,6 +46,9 @@ use crate::{
         seconds_since, set_project_color, set_state_dot, state_dot, state_word, text_element,
     },
 };
+
+/// Under this width the facts stand in the column instead of beside it.
+const NARROW: f32 = 742.0;
 
 fn act(doc: &mut Document, link: &Link, op: Op) {
     link.send(doc, Intent::Ask(Box::new(Command::Act(op))));
@@ -531,9 +540,22 @@ impl Named {
         }
     }
 
-    /// Without a page to open, the `key` stands as it is.
-    fn set(&mut self, doc: &mut Document, link: &Link, key: Option<&str>, pages: &[Reference]) {
-        let plain = if pages.is_empty() { key } else { Some("") };
+    /// Without a page to open, the `key` stands as it is. While the `pages`
+    /// are not known the value is empty, so that no key flashes up before its
+    /// link.
+    fn set(
+        &mut self,
+        doc: &mut Document,
+        link: &Link,
+        key: Option<&str>,
+        pages: Option<&[Reference]>,
+    ) {
+        let plain = match pages {
+            Some([]) => key,
+            Some(_) => Some(""),
+            None => key.map(|_| ""),
+        };
+        let pages = pages.unwrap_or_default();
         self.fact.set(doc, plain, None);
         self.rows.sync(
             doc,
@@ -562,6 +584,7 @@ impl Named {
 }
 
 struct Facts {
+    side: NodeId,
     project: Fact,
     dot: NodeId,
     member: Fact,
@@ -572,10 +595,11 @@ struct Facts {
     source: Fact,
     created: Fact,
     used: Fact,
+    workspace: Workspace,
 }
 
 impl Facts {
-    fn mount(doc: &mut Document, parent: NodeId, link: &Link) -> Self {
+    fn mount(doc: &mut Document, parent: NodeId, link: &Link, id: &str) -> Self {
         // It closes by its width, while what is in it keeps its own.
         let side = element(doc, parent, Tag::Div, "task-side");
         doc.set_attr(side, "id", "task-side");
@@ -597,7 +621,9 @@ impl Facts {
         let dot = project_dot(doc, project_value, None);
         doc.insert_before(project_value, dot, Some(project.plain));
         let issue = Named::mount(doc, issue);
+        let workspace = Workspace::mount(doc, aside, link, id);
         Self {
+            side,
             project,
             dot,
             member,
@@ -608,18 +634,19 @@ impl Facts {
             source,
             created,
             used,
+            workspace,
         }
     }
 
-    /// `pages` are those of GitHub it is about, `used` the seconds of every run
-    /// so far.
+    /// `pages` are those of GitHub it is about, none while they are not known;
+    /// `used` the seconds of every run so far.
     fn draw(
         &mut self,
         doc: &mut Document,
         ctx: &Ctx,
         link: &Link,
         task: &TaskView,
-        pages: &[Reference],
+        pages: Option<&[Reference]>,
         used: Option<i64>,
     ) {
         let store = ctx.store;
@@ -686,6 +713,7 @@ impl Facts {
         self.created.set(doc, Some(&created), None);
         let used = used.map(text::duration);
         self.used.set(doc, used.as_deref(), None);
+        self.workspace.draw(doc, ctx, task);
     }
 }
 
@@ -721,14 +749,7 @@ fn post(
 }
 
 impl Dock {
-    fn mount(
-        doc: &mut Document,
-        parent: NodeId,
-        pane: NodeId,
-        jump: Jump,
-        link: &Link,
-        id: &str,
-    ) -> Self {
+    fn mount(doc: &mut Document, parent: NodeId, jump: Jump, link: &Link, id: &str) -> Self {
         let compose = ComposeBox::mount(
             doc,
             parent,
@@ -765,12 +786,11 @@ impl Dock {
             match action {
                 ComposerAction::Input(words) => {
                     compose.set_sendable(doc, !words.trim().is_empty());
-                    hold_end(doc, pane);
                 }
                 ComposerAction::Submit(words)
                     if post(doc, &handle_link, words, &handle_id, &held) =>
                 {
-                    to_end.to_end();
+                    to_end.to_end(doc);
                     area.set_value(doc, "");
                     compose.set_sendable(doc, false);
                 }
@@ -782,7 +802,7 @@ impl Dock {
         doc.on(compose.send, EventKind::Click, move |doc, _| {
             let words = area.value(doc);
             if post(doc, &handle_link, &words, &handle_id, &held) {
-                jump.to_end();
+                jump.to_end(doc);
                 area.set_value(doc, "");
                 compose.set_sendable(doc, false);
             }
@@ -909,6 +929,12 @@ pub struct TaskPage {
     request: NodeId,
     request_text: Markdown,
     family: Family,
+    follow: Follow,
+    /// Where the page opens was decided.
+    placed: bool,
+    /// Nothing happened on the task and nothing is to be answered: there is
+    /// no end to go to.
+    quiet: bool,
     timeline: Timeline,
     runs: Vec<Run>,
     /// The body the request and the runs were read from.
@@ -945,13 +971,33 @@ impl TaskPage {
         let page = element(doc, view, Tag::Div, "task-page");
         doc.set_attr(page, "id", "task-page");
         doc.set_attr(page, "hidden", true);
-        let head = element(doc, page, Tag::Div, "task-head");
+        let body = element(doc, page, Tag::Div, "task-body");
+        let scroller = element(doc, body, Tag::Div, "task-scroll");
+        doc.set_attr(scroller, "id", "task-scroll");
+        doc.set_attr(scroller, "tabindex", "0");
+        let column = element(doc, scroller, Tag::Div, "task-column");
+        let follow = Follow::mount(doc, body, scroller, &[column], false);
+        let head = element(doc, column, Tag::Div, "task-head");
         // A narrow bar cuts the title short, so it stands here in full.
         let title = element(doc, head, Tag::H2, "task-title");
         let standing = Standing::mount(doc, head, link, id);
         let actions = Actions::mount(doc, head, link, id);
-        let facts = Facts::mount(doc, page, link);
-        let main = element(doc, page, Tag::Div, "task-main");
+        let facts = Facts::mount(doc, page, link, id);
+        let main = element(doc, column, Tag::Div, "task-main");
+        let side = facts.side;
+        doc.observe_size(page, move |doc, page, size| {
+            let narrow = size.w < NARROW;
+            // A hidden page has no width.
+            if size.w == 0.0 || doc.has_class(page, "narrow") == narrow {
+                return;
+            }
+            doc.toggle_class(page, "narrow", narrow);
+            if narrow {
+                doc.insert_before(column, side, Some(main));
+            } else {
+                doc.append(page, side);
+            }
+        });
         let request = section(doc, main, "task-request", text::TASK_REQUEST.get());
         let request_text = Markdown::mount(doc, request);
         let family = Family::mount(doc, main);
@@ -959,9 +1005,9 @@ impl TaskPage {
         let card_slot = element(doc, main, Tag::Div, "task-card");
         doc.set_attr(card_slot, "id", "task-card");
         doc.set_attr(card_slot, "hidden", true);
-        let bottom = element(doc, main, Tag::Div, "task-dock");
-        let timeline = Timeline::mount(doc, history, view, bottom, link);
-        let dock = Dock::mount(doc, bottom, view, timeline.jump(), link, id);
+        let bottom = element(doc, body, Tag::Div, "task-dock");
+        let timeline = Timeline::mount(doc, history, follow.clone(), bottom, link);
+        let dock = Dock::mount(doc, bottom, timeline.jump(), link, id);
         Self {
             id: id.to_owned(),
             link: link.clone(),
@@ -978,6 +1024,9 @@ impl TaskPage {
             request,
             request_text,
             family,
+            follow,
+            placed: false,
+            quiet: true,
             timeline,
             runs: Vec::new(),
             body: String::new(),
@@ -1045,15 +1094,18 @@ impl TaskPage {
                 .send(doc, Intent::Ask(Box::new(Command::LoadTask { id })));
         }
         let key = task.thread_key.as_deref();
+        // The summary is here before the history, and mostly has the link.
+        let summary = task.summary.as_deref();
         if detail.is_none() && self.pages.is_empty() {
-            self.pages.extend(key.and_then(Reference::of_key));
+            self.pages = references(key, summary);
         }
         if let Some(detail) = detail
             && (detail.body != self.body || detail.events.len() != self.heard)
         {
             self.heard = detail.events.len();
             let said = detail.events.iter().map(|event| event.text.as_str());
-            self.pages = references(key, std::iter::once(detail.body.as_str()).chain(said));
+            let body = std::iter::once(detail.body.as_str());
+            self.pages = references(key, body.chain(said).chain(summary));
         }
         if let Some(detail) = detail
             && detail.body != self.body
@@ -1100,14 +1152,21 @@ impl TaskPage {
                     .map(|(started, finished)| seconds_since(finished, started))
             }),
         };
-        self.facts
-            .draw(doc, ctx, &self.link, task, &self.pages, used);
+        let known = detail.is_some() || self.failed || !self.pages.is_empty();
+        let pages = known.then_some(self.pages.as_slice());
+        self.facts.draw(doc, ctx, &self.link, task, pages, used);
         self.family.draw(doc, ctx, &self.link, task, children);
         self.dock.draw(doc, store, task);
     }
 }
 
 impl View for TaskPage {
+    fn reveal(&mut self, doc: &mut Document, _card: Option<&str>) {
+        if !self.quiet {
+            self.timeline.jump().to_end(doc);
+        }
+    }
+
     fn update(&mut self, doc: &mut Document, ctx: &Ctx, changes: Changes) {
         let store = ctx.store;
         if changes.any(Changes::FAILURE) {
@@ -1132,7 +1191,6 @@ impl View for TaskPage {
             self.state.show(doc, shown);
             return;
         };
-        let follow = self.timeline.follows(doc);
         // A streamed entry changes nothing but the timeline.
         if changes != Changes::LIVE {
             self.draw_task(doc, ctx, task);
@@ -1153,7 +1211,18 @@ impl View for TaskPage {
             running: task.state == TaskState::Active,
             started: task.started,
         };
-        self.timeline.draw(doc, store, &all, follow);
+        self.quiet = !all.any() && self.card.is_none();
+        if !self.placed {
+            if !self.quiet {
+                self.placed = true;
+                self.follow.pin(doc);
+            } else if store.details.contains_key(&self.id) {
+                // It is read from its top.
+                self.placed = true;
+                self.follow.let_go(doc);
+            }
+        }
+        self.timeline.draw(doc, store, &all);
     }
 }
 
@@ -1213,6 +1282,28 @@ mod tests {
             queue.extend_from_slice(doc.children(at));
         }
         String::new()
+    }
+
+    #[test]
+    fn the_key_of_a_flow_stands_only_once_no_link_is_known_to_come() {
+        let mut session = open();
+        let doc = session.app().ui();
+        let (body, link) = (doc.body(), Link::nowhere());
+        let row = Fact::mount(doc, body, &link, "a-fact", text::TASK_ISSUE.get());
+        let row_node = doc.get_element_by_id("a-fact").expect("the row");
+        let mut named = Named::mount(doc, row);
+        let key = "flow:fluxdown-pr/undraft:1539@dc381ae";
+        let words = |doc: &Document| doc.text_content(row_node);
+
+        named.set(doc, &link, Some(key), None);
+        assert!(!words(doc).contains(key), "the history may name a page");
+        let summary = "已转为可审查：https://github.com/zerx-lab/fluxdown/pull/1539";
+        let pages = references(Some(key), Some(summary));
+        named.set(doc, &link, Some(key), Some(&pages));
+        assert!(words(doc).contains("zerx-lab/fluxdown#1539"));
+        assert!(!words(doc).contains(key));
+        named.set(doc, &link, Some(key), Some(&[]));
+        assert!(words(doc).contains(key), "nothing names a page");
     }
 
     #[test]
@@ -1365,10 +1456,92 @@ mod tests {
             &mut session,
             &["size 1200 480", "click \"#row-T-0012\"", "wait 4000"],
         );
-        let pane = node(&mut session, "view").expect("the page scrolls");
-        let doc = session.app().ui();
-        let end = doc.max_scroll(pane).y;
+        let (top, end) = offsets(&mut session);
         assert!(end > 0.0, "the history is longer than the window");
-        assert!(doc.node(pane).scroll.y >= end - 1.0);
+        assert!(top >= end - 1.0);
+    }
+
+    /// Where the page is scrolled to, and its end.
+    fn offsets(session: &mut Session<Niuma>) -> (f32, f32) {
+        let pane = node(session, "task-scroll").expect("the page scrolls");
+        let doc = session.app().ui();
+        (doc.node(pane).scroll.y, doc.max_scroll(pane).y)
+    }
+
+    fn rect(session: &mut Session<Niuma>, id: &str) -> [f32; 4] {
+        let at = node(session, id).expect(id);
+        let rect = session.app().ui().rect(at).raw();
+        [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h]
+    }
+
+    #[test]
+    fn a_task_that_waits_for_an_answer_opens_at_its_options_and_again_on_a_click() {
+        let mut session = open();
+        run(
+            &mut session,
+            &["size 1200 380", "click \"#card-D-0003\"", "wait 300"],
+        );
+        let in_sight = |session: &mut Session<Niuma>| {
+            let [_, top, _, bottom] = rect(session, "dcard-D-0003-opt-3");
+            let [_, from, _, to] = rect(session, "task-scroll");
+            top >= from && bottom <= to
+        };
+        assert!(in_sight(&mut session));
+        run(
+            &mut session,
+            &["hover \"#task-scroll\"", "wheel 0 -2000", "wait 600"],
+        );
+        assert!(!in_sight(&mut session), "the reader went up");
+        run(&mut session, &["click \"#card-D-0003\"", "wait 300"]);
+        assert!(in_sight(&mut session));
+    }
+
+    #[test]
+    fn the_end_is_followed_until_the_reader_scrolls_up_and_again_from_the_end() {
+        let mut session = open();
+        run(
+            &mut session,
+            &[
+                "size 1200 480",
+                "click \"#row-T-0012\"",
+                "wait 300",
+                "hover \"#task-scroll\"",
+                "wheel 0 -60",
+                "wait 400",
+            ],
+        );
+        let (top, before) = offsets(&mut session);
+        assert!(top < before - 30.0);
+        run(&mut session, &["wait 3200"]);
+        let (still, end) = offsets(&mut session);
+        assert!(end > before, "entries came in");
+        assert_eq!(still, top, "the reader stays where he is");
+        run(&mut session, &["wheel 0 4000", "wait 400"]);
+        let (top, before) = offsets(&mut session);
+        assert!(top >= before - 1.0);
+        run(&mut session, &["wait 3200"]);
+        let (top, end) = offsets(&mut session);
+        assert!(end > before, "more came in");
+        assert!(top >= end - 1.0);
+    }
+
+    #[test]
+    fn what_scrolls_is_the_column_and_not_the_facts_or_the_composer() {
+        let mut session = open();
+        run(
+            &mut session,
+            &["size 1200 480", "click \"#row-T-0012\"", "wait 300"],
+        );
+        let [_, _, right, bottom] = rect(&mut session, "task-scroll");
+        assert!(right <= rect(&mut session, "task-side")[0] + 0.5);
+        assert!(bottom <= rect(&mut session, "task-composer")[1]);
+        // Without room beside it the facts scroll with the rest.
+        run(&mut session, &["size 800 480", "wait 300"]);
+        let [side, pane] = ["task-side", "task-scroll"].map(|id| node(&mut session, id));
+        let doc = session.app().ui();
+        assert!(
+            doc.ancestors(side.expect("the facts"))
+                .any(|n| Some(n) == pane)
+        );
     }
 }

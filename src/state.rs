@@ -17,7 +17,7 @@ use brayer::window::Wake;
 use jiff::{Timestamp, tz::TimeZone};
 use niuma_core::{
     DecisionView, DeliveryView, EventKind, Hook, HookCreated, HubEvent, LiveEntry, LiveFrame,
-    NewMessage, Op, Project, Settings, Status, TaskDetail, TaskState, TaskView,
+    LookRequest, NewMessage, Op, Project, Seen, Settings, Status, TaskDetail, TaskState, TaskView,
 };
 
 /// What the app asks of the hub: one variant per client route of the Worker,
@@ -68,6 +68,8 @@ pub enum Command {
     ListFiles { prefix: String },
     /// `GET /api/files/read?path=`
     ReadFile { path: String },
+    /// `POST /api/look`: reads a task's workspace on its machine.
+    Look(LookRequest),
     /// `POST /api/media`
     UploadMedia { name: String, bytes: Vec<u8> },
     /// `GET /media/<id>`
@@ -90,8 +92,8 @@ pub enum Command {
     LoadDeliveries { before: Option<String>, limit: u32 },
     /// `POST /api/deliveries/<id>/replay`
     ReplayDelivery { id: String },
-    /// `ClientFrame::Watch`: stream a task's transcript, or stop with none.
-    Watch { task: Option<String> },
+    /// `ClientFrame::Watch`: stream the transcripts of these tasks only.
+    Watch { tasks: Vec<String> },
 }
 
 /// The filter of `GET /api/tasks`.
@@ -149,6 +151,11 @@ pub enum Message {
     File {
         path: String,
         content: String,
+    },
+    /// What a machine answered, or why it did not.
+    Looked {
+        request: LookRequest,
+        seen: Result<Seen, String>,
     },
     MediaUploaded {
         name: String,
@@ -249,6 +256,7 @@ impl Changes {
     pub const FAILURE: Self = Self(1 << 13);
     /// Time passed; relative times are stale.
     pub const CLOCK: Self = Self(1 << 14);
+    pub const WORKSPACE: Self = Self(1 << 15);
 
     pub const fn any(self, of: Self) -> bool {
         self.0 & of.0 != 0
@@ -273,6 +281,27 @@ impl BitOrAssign for Changes {
     }
 }
 
+/// Task lists kept at once: more than show side by side.
+const LISTS: usize = 8;
+
+/// The tasks a query found so far.
+#[derive(Debug)]
+pub struct TaskList {
+    query: TaskQuery,
+    pub tasks: Vec<TaskView>,
+    /// The cursor of the next page.
+    pub next: Option<String>,
+}
+
+impl TaskList {
+    /// Whether this is what `query` asks for, on whatever page.
+    fn answers(&self, query: &TaskQuery) -> bool {
+        self.query.project == query.project
+            && self.query.state == query.state
+            && self.query.q == query.q
+    }
+}
+
 /// Everything the app knows. Only [`Store::apply`] and the read marks change
 /// it.
 #[derive(Debug, Default)]
@@ -288,10 +317,12 @@ pub struct Store {
     pub details: BTreeMap<String, TaskDetail>,
     /// Transcripts of watched tasks.
     pub live: BTreeMap<String, Vec<LiveEntry>>,
-    /// The last answer of `LoadTasks`, with the cursor of the next page.
-    pub tasks: Option<(TaskQuery, Vec<TaskView>, Option<String>)>,
+    /// The last answers of `LoadTasks`, one for each query whatever its page.
+    pub lists: Vec<TaskList>,
     pub files: BTreeMap<String, Vec<FileInfo>>,
     pub documents: BTreeMap<String, String>,
+    /// The last answers about tasks' workspaces.
+    pub looks: BTreeMap<LookRequest, Result<Seen, String>>,
     pub media: BTreeMap<String, Vec<u8>>,
     /// Uploaded files: name and URL, in the order they arrived.
     pub uploads: Vec<(String, String)>,
@@ -374,13 +405,23 @@ impl Store {
                 Changes::STATUS
             }
             Message::Tasks { query, tasks, next } => {
-                match &mut self.tasks {
-                    Some((held, list, cursor)) if query.before.is_some() => {
-                        list.extend(tasks);
-                        *held = query;
-                        *cursor = next;
+                let held = self.lists.iter().position(|list| list.answers(&query));
+                match held {
+                    Some(at) if query.before.is_some() => {
+                        let list = &mut self.lists[at];
+                        list.tasks.extend(tasks);
+                        list.next = next;
                     }
-                    slot => *slot = Some((query, tasks, next)),
+                    // More of a list that was dropped meanwhile.
+                    None if query.before.is_some() => {}
+                    _ => {
+                        if let Some(at) = held {
+                            self.lists.remove(at);
+                        } else if self.lists.len() == LISTS {
+                            self.lists.remove(0);
+                        }
+                        self.lists.push(TaskList { query, tasks, next });
+                    }
                 }
                 Changes::TASKS
             }
@@ -419,6 +460,10 @@ impl Store {
             Message::File { path, content } => {
                 self.documents.insert(path, content);
                 Changes::FILES
+            }
+            Message::Looked { request, seen } => {
+                self.looks.insert(request, seen);
+                Changes::WORKSPACE
             }
             Message::MediaUploaded { name, url } => {
                 self.uploads.push((name, url));
@@ -502,6 +547,11 @@ impl Store {
         }
         let at = list.partition_point(|held| held.ts <= event.ts);
         list.insert(at, event);
+    }
+
+    /// What `LoadTasks` found for `query`; none until it answers.
+    pub fn list(&self, query: &TaskQuery) -> Option<&TaskList> {
+        self.lists.iter().find(|list| list.answers(query))
     }
 
     pub fn project(&self, slug: &str) -> Option<&Project> {

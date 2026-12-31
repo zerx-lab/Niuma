@@ -21,9 +21,11 @@ rebuilds what a person may be typing in or have focused. Lists go through `ui::K
 | `src/card.rs` | `struct Card`; `Card::mount(doc, parent, link, id: &str) -> Card`, `update(&mut self, doc, ctx: &Ctx, view: &DecisionView)`: a decision, menu or proposals card with its options, a free answer, its state once answered. |
 | `src/feed.rs` | `struct Feed`; `Feed::mount(doc, parent, link, project: Option<&str>) -> Feed`, `update(&mut self, doc, ctx: &Ctx, changes)`: the messages of a channel with cards and task results in them, and the composer. |
 | `src/compose.rs` | `struct ComposeBox`; `ComposeBox::mount(doc, parent, composer: Composer, send: &str) -> ComposeBox`: the box every message is written in. What belongs to the message (attach, runtime, a hint) goes into `lead`, the row before the send button. |
-| `src/panels.rs` | `enum Panel` (`Sidebar`, `Facts`) with its limits; `mount_grip(doc, node, link, panel)`: the edge that resizes it. The shell keeps width and visibility on this machine and puts them on `#app` as `--side-w`, `--facts-w`, `side-hidden` and `facts-hidden`. |
+| `src/panels.rs` | `enum Panel` (`Sidebar`, `Facts`, `GitHub`, `Reports`) with its limits; `mount_grip(doc, node, link, panel)`: the edge that resizes it. The shell keeps width and visibility on this machine and puts them on `#app` as variables such as `--side-w` and classes such as `side-hidden`. |
 | `src/lightbox.rs` | `open(doc, Shot)`: a picture large over the window, zoomed with the wheel, a pinch, a double click or the keys. The pictures of messages and of GitHub's pages open in it. |
 | `src/shell.rs` | `set_about(doc, node, task, project)`: says which work the texts in a node are about. The shell looks for a commit named by its hash alone in the repositories linked next to it, then in those of that task and project. |
+| `src/tiles.rs` | `Tiles`: the columns of tiles beside each other. Each `Tile` has its bar, its history (`Trail`) and its `View`; one is the current one. The same page may be in two tiles, so a view looks an element up by id with `ui::find_within` under its own root, never in the whole document. |
+| `src/follow.rs` | `Follow::mount(doc, frame, scroller, contents, pinned)`: keeps the end of a scroller in sight until the reader scrolls up, and draws its scrollbar. `pin` goes to the end, `show` brings one node in sight. |
 | `src/github.rs` | `Split`, the panel of GitHub beside the page, and `references`, the pull requests, issues and runs a task's key and texts name. The pages in it are `crates/niuma-github`. |
 | `src/pages/tasks.rs` | `TaskRow` as used in lists: state dot, title, project dot when the list mixes projects, member, runtime, time or the reason it waits. |
 | `src/pages/mod.rs` | `Mode` (`Main`, `Board`, `List`) is part of `Page::Overview` and `Page::Project`, so back and forward move between views too. |
@@ -36,12 +38,36 @@ them, and `--tl-inset` is the room they need (0 in full screen). On Linux and Wi
 and close at the end of the bar (`html.csd`). Whatever goes into the bar and takes a click needs
 `app-region: no-drag`; `shell.css` says so for buttons and segmented controls.
 
+## Tiles
+
+Several pages stand side by side. ⌘D and the button at the end of the bar give the right half of the current tile to a
+new one, ⇧⌘D and ⌥ with the button the lower half. ⌘W closes the current tile, and the window when nothing else is
+open. ⌥⌘ with an arrow goes to the tile on that side, and at the right to GitHub. With ⌘ a click on a row or a link
+opens the page in a new tile. The edge between two tiles can be dragged; a double click makes both alike.
+
+A line of the accent color at the top says which tile, or GitHub, has the focus, and the titles of the others are
+dimmed. With one panel there is no line. The sidebar, the palette and the shortcuts act on the current tile; a task or
+the team's channel that is already open in another one is gone to instead of opened again. A split that would leave a
+tile less than 320px wide or 200px high is refused. Below 760px only the current tile shows.
+
+## Scrolling
+
+A scrollbar lies over the edge of what scrolls, not over the edge of the page, and shows while it scrolls or under the
+pointer. What scrolls and has no `Follow` is listed in `SCROLLERS` in `shell.rs`.
+
+A channel and a task open at their end; a task without a history opens at its top. The end is followed until the reader
+scrolls up, and again once he is back at it. A click on a card that waits brings it in sight, also when its page is
+already open.
+
 ## Side panels
 
 The sidebar and the facts of a task are resized by dragging their edge or with the arrow keys on it; a double click
 brings the default width back. Dragged to less than half of its least width, a panel closes. ⌘B and the buttons in the
-bar open and close them with a short slide. Where the page has less than 742px, the facts stand in the page instead
+bar open and close them with a short slide. Where the tile has less than 742px, the facts stand in the page instead
 and do not close.
+
+The list of reports is resized the same way, but does not close. In a tile of less than 560px it stands above the
+report.
 
 A pull request, an issue, an Actions run or a commit opens in a split at the right, from a task's facts and from any
 text that links to it; with ⌥ a link opens in the browser. The split's edge can be dragged, it can take the page's
@@ -51,9 +77,9 @@ on this machine.
 ## Views
 
 The overview and every project show the same work in three ways, chosen by a control in the header or with ⌘1, ⌘2,
-⌘3. On a phone the control has a row of its own under the bar. The last view of the overview and of each project is
-kept on this machine; the sidebar and the palette open that one (`Intent::Visit`). A link that needs a certain view,
-such as a notification about a card, names it.
+⌘3. In a tile of less than 560px the control has a row of its own under the bar. The last view of the overview and of
+each project is kept on this machine; the sidebar and the palette open that one (`Intent::Visit`). A link that needs a
+certain view, such as a notification about a card, names it.
 
 | View | Overview | Project |
 |---|---|---|
@@ -74,7 +100,8 @@ the task there (with undo). Status columns take no drops: the scheduler owns the
 | Overview | The views above. Header: new task. |
 | Project | The views above. Header: settings of the project, new task. |
 | Team chat | The channel of the whole team, for what belongs to no project. Its own sidebar row under the overview. |
-| Task | Title, state, facts, actions (cancel, retry, priority, project, member), body, then one history in the order things happened: messages, finished runs and the live transcript. The card when blocked is at its end. The page follows the end until the reader scrolls up; the composer stays at the bottom. |
+| Task | Title, state, facts, actions (cancel, retry, priority, project, member), body, then one history in the order things happened: messages, finished runs and the live transcript. The card when blocked is at its end. The page follows the end until the reader scrolls up; the composer stays at the bottom. Under the facts is the task's workspace on its machine: its size, whether it is in use, kept or removed, what changed in it, and its files. |
+| File | A file of a task's workspace, read from its machine: the tree at the left, the text or why there is none at the right. |
 | Project settings | Name, goal, color, repositories, checks, folders per machine, member, runtimes, parallel limit, own rest hours, webhooks, archive, delete. |
 | Automation | Routines, GitHub webhook, generic hooks, deliveries with outcome and replay. |
 | Reports | Files under `reports/`, rendered. |

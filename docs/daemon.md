@@ -31,6 +31,7 @@
 | `brain` | the chat | `answer` |
 | `judge` | the judge and the planner | `rule_open`, `plan_inbox` |
 | `run` | one run of a task: `run/{mod,prompt,workspace,result,live}.rs` | `start`, `Runs` |
+| `look` | what an owner sees of a task's workspace: its state, folders and files, never outside of it and never `.git` | `answer` |
 | `tools` | the MCP server `niuma`: proxy, loopback server, tool bindings | `serve_stdio`, `Loopback` |
 | `gate` | shims, `niumad gate`, answers to permission requests | `Shims`, `answer`, `main` |
 | `github` | `gh` calls, routing of deliveries, audited tools, notes | `github/{gh,route,tools,notes}.rs` |

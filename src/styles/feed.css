@@ -9,6 +9,7 @@
 }
 
 .feed {
+	position: relative;
 	flex: 1;
 	min-height: 0;
 	display: flex;
@@ -553,7 +554,7 @@ button.att-image {
 	}
 }
 
-@media (max-width: 599px) {
+@container panel (width < 560px) {
 	.composer {
 		padding-right: 12px;
 		padding-left: 12px;

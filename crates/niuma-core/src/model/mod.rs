@@ -8,6 +8,7 @@ mod settings;
 mod status;
 mod task;
 mod webhook;
+mod workspace;
 
 pub use event::*;
 pub use op::*;
@@ -16,3 +17,4 @@ pub use settings::*;
 pub use status::*;
 pub use task::*;
 pub use webhook::*;
+pub use workspace::*;

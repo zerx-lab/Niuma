@@ -31,13 +31,14 @@ use crate::{
     agent::{Agent, AgentLine},
     card::Card,
     compose::ComposeBox,
+    follow::{Away, Follow},
     lightbox::{self, Shot},
     markdown::Markdown,
     pages::{Ctx, Page, settings::Latest},
     shell::{Intent, Link, set_about},
     state::{self, Changes, Command, Store},
     text::{self, Text},
-    ui::{Keyed, Shown, StateView, clock, element, seconds_since, text_element},
+    ui::{Keyed, Shown, StateView, clock, element, find_within, seconds_since, text_element},
 };
 
 /// Messages per `LoadFeed`.
@@ -262,7 +263,13 @@ impl Attachments {
                     let row = element(doc, node, Tag::Div, "att-file");
                     IconHandle::mount(Icon::File, doc, row);
                     text_element(doc, row, Tag::Span, "att-name", name);
-                    text_element(doc, row, Tag::Span, "att-size", &size(bytes.len() as u64));
+                    text_element(
+                        doc,
+                        row,
+                        Tag::Span,
+                        "att-size",
+                        &text::size(bytes.len() as u64),
+                    );
                 }
             },
         );
@@ -325,15 +332,6 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
         }
     }
     url
-}
-
-/// A file's size in words.
-fn size(bytes: u64) -> String {
-    match bytes {
-        ..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{} KB", bytes / 1024),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
-    }
 }
 
 /// How an event is drawn.
@@ -435,8 +433,8 @@ fn link_button(doc: &mut Document, parent: NodeId, link: &Link, label: &str, pag
     let button = text_element(doc, parent, Tag::Button, "msg-link", label);
     doc.set_attr(button, "type", "button");
     let link = link.clone();
-    doc.on(button, EventKind::Click, move |doc, _| {
-        link.send(doc, Intent::Open(page.clone()));
+    doc.on(button, EventKind::Click, move |doc, ev| {
+        link.go(doc, ev, Intent::Open(page.clone()));
     });
     button
 }
@@ -592,8 +590,8 @@ struct Shared {
     mention: RefCell<Option<Mention>>,
     /// Members to mention: id and name.
     members: RefCell<Vec<(String, String)>>,
-    /// Whether the newest message stays in sight.
-    stick: Cell<bool>,
+    /// Keeps the newest message in sight.
+    follow: Follow,
     /// The newest message that was in sight.
     seen: Cell<Option<Timestamp>>,
     newest: Cell<Option<Timestamp>>,
@@ -612,6 +610,8 @@ pub struct Feed {
     latest: Latest,
     state: StateView,
     rows: Keyed<Row>,
+    /// The card to bring in sight once it is listed.
+    wanted: Option<String>,
 }
 
 impl Feed {
@@ -631,6 +631,8 @@ impl Feed {
         doc.set_attr(list, "id", "feed-list");
         let outbox = element(doc, scroller, Tag::Div, "feed-outbox");
         doc.set_attr(outbox, "id", "feed-outbox");
+        let contents = [state_host, list, outbox];
+        let follow = Follow::mount(doc, root, scroller, &contents, true);
 
         let bar = element(doc, root, Tag::Div, "feed-jump");
         let jump = doc.mount_component::<Button>(bar, Button::default().sm(true));
@@ -703,7 +705,7 @@ impl Feed {
             chips: RefCell::default(),
             mention: RefCell::default(),
             members: RefCell::default(),
-            stick: Cell::new(true),
+            follow,
             seen: Cell::default(),
             newest: Cell::default(),
             oldest: RefCell::default(),
@@ -732,6 +734,22 @@ impl Feed {
             latest,
             state,
             rows: Keyed::default(),
+            wanted: None,
+        }
+    }
+
+    /// Brings the card `id` in sight, at once or when it arrives.
+    pub fn reveal(&mut self, doc: &mut Document, id: &str) {
+        self.wanted = Some(id.to_owned());
+        self.show_wanted(doc);
+    }
+
+    fn show_wanted(&mut self, doc: &mut Document) {
+        let Some(id) = &self.wanted else { return };
+        let nodes = self.shared.nodes;
+        if let Some(card) = find_within(doc, nodes.list, &format!("dcard-{id}")) {
+            self.wanted = None;
+            self.shared.follow.show(doc, card);
         }
     }
 
@@ -879,8 +897,13 @@ impl Feed {
 
         let newest = events.last().map(|e| e.ts);
         shared.newest.set(newest);
-        if shared.stick.get() {
-            follow(doc, &shared);
+        self.show_wanted(doc);
+        if store.loaded(Changes::FEED) {
+            // Not among what is here: it must not pull the reader away later.
+            self.wanted = None;
+        }
+        if shared.follow.pinned() {
+            caught_up(doc, &shared);
         } else {
             let count = state::unread(events, shared.seen.get());
             doc.set_attr(shared.nodes.jump, "hidden", count == 0);
@@ -897,16 +920,16 @@ impl Feed {
     }
 }
 
-/// Keeps the newest message in sight.
-fn follow(doc: &mut Document, shared: &Shared) {
-    shared.stick.set(true);
+/// The newest message is in sight.
+fn caught_up(doc: &mut Document, shared: &Shared) {
     shared.seen.set(shared.newest.get());
     doc.set_attr(shared.nodes.jump, "hidden", true);
-    let scroller = shared.nodes.scroller;
-    doc.after_layout(scroller, move |doc| {
-        let end = doc.max_scroll(scroller).y;
-        doc.set_scroll(scroller, 0.0, end);
-    });
+}
+
+/// Goes to the newest message and keeps it in sight.
+fn go_to_end(doc: &mut Document, shared: &Shared) {
+    shared.follow.pin(doc);
+    caught_up(doc, shared);
 }
 
 fn load_older(doc: &mut Document, shared: &Shared) {
@@ -933,22 +956,21 @@ fn listen(doc: &mut Document, shared: &Rc<Shared>, attach: NodeId) {
         if ev.target != held.nodes.scroller {
             return;
         }
-        let at = doc.node(held.nodes.scroller).scroll.y;
-        let end = doc.max_scroll(held.nodes.scroller).y;
-        let bottom = at >= end - 8.0;
-        held.stick.set(bottom);
-        if bottom {
-            held.seen.set(held.newest.get());
-            doc.set_attr(held.nodes.jump, "hidden", true);
-        }
-        if at < 400.0 {
+        if doc.node(held.nodes.scroller).scroll.y < 400.0 {
             load_older(doc, &held);
         }
+    });
+    let held = Rc::clone(shared);
+    doc.on_action::<Away>(nodes.scroller, move |doc, away| {
+        if !away.0 {
+            caught_up(doc, &held);
+        }
+        true
     });
 
     let held = Rc::clone(shared);
     doc.on(nodes.jump, EventKind::Click, move |doc, _| {
-        follow(doc, &held)
+        go_to_end(doc, &held)
     });
 
     let held = Rc::clone(shared);
@@ -957,9 +979,6 @@ fn listen(doc: &mut Document, shared: &Rc<Shared>, attach: NodeId) {
             ComposerAction::Input(value) => {
                 set_draft(&held, value);
                 refresh_send(doc, &held);
-                if held.stick.get() {
-                    follow(doc, &held);
-                }
             }
             ComposerAction::Submit(value) => submit(doc, &held, value),
             ComposerAction::Trigger(trigger) => suggest(doc, &held, trigger),
@@ -1099,7 +1118,7 @@ fn submit(doc: &mut Document, shared: &Rc<Shared>, draft: &str) {
     render_files(doc, shared);
     render_outbox(doc, shared);
     doc.set_attr(shared.nodes.state, "hidden", true);
-    follow(doc, shared);
+    go_to_end(doc, shared);
     shared
         .link
         .send(doc, Intent::Ask(Box::new(Command::Send(message))));
@@ -1323,7 +1342,7 @@ fn render_files(doc: &mut Document, shared: &Rc<Shared>) {
                     Upload::Reading | Upload::Ready(_) | Upload::Sending { .. } => {
                         (text::UPLOADING.get().to_owned(), false, false)
                     }
-                    Upload::Done(_) => (size(f.size), false, false),
+                    Upload::Done(_) => (text::size(f.size), false, false),
                     Upload::Failed { bytes, reason } => {
                         (reason.get().to_owned(), true, !bytes.is_empty())
                     }

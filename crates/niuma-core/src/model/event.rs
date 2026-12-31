@@ -176,8 +176,8 @@ pub enum OwnerFrame {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientFrame {
-    /// Start watching a task's transcript, or stop with none.
-    Watch { task: Option<String> },
+    /// The tasks whose transcripts to stream from now on; none stops it.
+    Watch { tasks: Vec<String> },
 }
 
 /// A frame from the Worker to a machine's socket (`/api/host/stream`).
@@ -190,4 +190,11 @@ pub enum HostFrame {
     Files,
     /// The tasks owners watch now.
     Watch { tasks: Vec<String> },
+    /// An owner looks at the workspace of `task` on this machine. The answer
+    /// goes to `POST /api/host/looks/<id>`.
+    Look {
+        id: String,
+        task: String,
+        look: super::Look,
+    },
 }

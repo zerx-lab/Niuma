@@ -6,6 +6,7 @@ mod card;
 mod compose;
 mod demo;
 mod feed;
+mod follow;
 mod github;
 mod hub;
 mod lightbox;
@@ -17,6 +18,7 @@ mod panels;
 mod shell;
 mod state;
 mod text;
+mod tiles;
 mod ui;
 
 use std::path::PathBuf;
@@ -321,6 +323,7 @@ fn boot(args: &[String], mode: Mode) -> Result<Niuma, String> {
     doc.add_style(sheet!("styles/compose.css"));
     doc.add_style(sheet!("styles/feed.css"));
     doc.add_style(sheet!("styles/task.css"));
+    doc.add_style(sheet!("styles/files.css"));
     doc.add_style(sheet!("styles/board.css"));
     doc.add_style(sheet!("styles/settings.css"));
     doc.add_style(sheet!("styles/automation.css"));

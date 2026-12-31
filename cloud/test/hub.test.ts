@@ -293,6 +293,48 @@ describe("sign-in", () => {
   });
 });
 
+describe("looking into a workspace", () => {
+  const ask = { host: "a", task: "T-0001", look: { type: "file", path: "src/main.rs" } };
+
+  test("the machine named answers, once", async () => {
+    const world = new World();
+    const session = await world.session();
+    const [host, other] = [await world.connect("host", MACHINE), await world.connect("host", MACHINE, "b")];
+
+    const waiting = world.call("POST", "/api/look", { token: session, body: ask });
+    const [frame] = (await host.next()) as { id: string }[];
+    expect(other.take()).toEqual([]);
+    expect(frame).toEqual({ type: "look", id: frame.id, task: "T-0001", look: ask.look } as never);
+    const seen = { type: "file", data: { size: 2, text: "你", cut: false } };
+    expect((await world.call("POST", `/api/host/looks/${frame.id}`, { token: session, body: seen })).status).toBe(403);
+    expect((await world.machine("POST", `/api/host/looks/${frame.id}`, seen)).status).toBe(200);
+    expect(await waiting).toMatchObject({ status: 200, body: seen });
+    // A second answer has nobody to go to.
+    expect((await world.machine("POST", `/api/host/looks/${frame.id}`, seen)).status).toBe(200);
+  });
+
+  test("a machine that is away or silent is an error, not a wait without end", async () => {
+    const world = new World();
+    const session = await world.session();
+    expect(await world.call("POST", "/api/look", { token: session, body: ask })).toMatchObject({
+      status: 503,
+      body: { error: "host_offline" },
+    });
+    const host = await world.connect("host", MACHINE);
+    const waiting = world.call("POST", "/api/look", { token: session, body: ask });
+    await host.next();
+    world.advance(20_000);
+    expect(await waiting).toMatchObject({ status: 504, body: { error: "host_silent" } });
+  });
+
+  test("only the owner looks, and only at what a look can be", async () => {
+    const world = new World();
+    expect((await world.machine("POST", "/api/look", ask)).status).toBe(403);
+    const body = { ...ask, look: { type: "run", path: "x" } };
+    expect((await world.call("POST", "/api/look", { token: await world.session(), body })).status).toBe(400);
+  });
+});
+
 describe("watching", () => {
   test("machines hear of the watched set when it changes, and live frames go to watchers only", async () => {
     const world = new World();
@@ -300,11 +342,11 @@ describe("watching", () => {
     const host = await world.connect("host", MACHINE);
     const [one, two] = [await world.connect("owner", session), await world.connect("owner", session)];
 
-    world.say(one, { type: "watch", task: "T-0001" });
+    world.say(one, { type: "watch", tasks: ["T-0001"] });
     expect(host.take()).toEqual([{ type: "watch", tasks: ["T-0001"] }]);
-    world.say(two, { type: "watch", task: "T-0001" });
+    world.say(two, { type: "watch", tasks: ["T-0001"] });
     expect(host.take()).toEqual([]);
-    world.say(two, { type: "watch", task: "T-0002" });
+    world.say(two, { type: "watch", tasks: ["T-0002", "T-0001"] });
     expect(host.take()).toEqual([{ type: "watch", tasks: ["T-0001", "T-0002"] }]);
 
     const frame = { task: "T-0002", host: "a", reset: false, entries: [] };
@@ -317,7 +359,7 @@ describe("watching", () => {
 
     world.disconnect(two);
     expect(host.take()).toEqual([{ type: "watch", tasks: ["T-0001"] }]);
-    world.say(one, { type: "watch", task: null });
+    world.say(one, { type: "watch", tasks: [] });
     expect(host.take()).toEqual([{ type: "watch", tasks: [] }]);
   });
 });

@@ -1,10 +1,10 @@
-/* The frame: the sidebar on the page's background and one panel with the work.
-   There is no title bar of the system's: the sidebar's head and the bar are
-   it. They move the window and keep clear of its controls. */
+/* The frame: the sidebar on the page's background and the panels with the
+   work. There is no title bar of the system's: the sidebar's head and the bars
+   are it. They move the window and keep clear of its controls. */
 
 .app {
 	/* where the bar starts, so that the sidebar's head is level with it */
-	--bar-top: 9px;
+	--head-top: 9px;
 	/* what the bar's first item gives way to the traffic lights */
 	--lights: 0px;
 	position: relative;
@@ -71,6 +71,84 @@
 	&.dragging::after {
 		background: var(--accent-ring);
 	}
+
+	/* between two tiles, one above the other */
+	&.flat {
+		right: 0;
+		bottom: auto;
+		left: 0;
+		width: auto;
+		height: 7px;
+		cursor: row-resize;
+
+		&::after {
+			top: 3px;
+			right: 0;
+			bottom: auto;
+			left: 0;
+			width: auto;
+			height: 1px;
+		}
+	}
+}
+
+/* the tiles: columns side by side, each with its tiles one above the other;
+   `tiles.rs` knows the gap too */
+.tiles {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	gap: 8px;
+}
+
+.tile-col {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+
+	/* in the gap, clear of the round corners */
+	> .grip {
+		top: 12px;
+		bottom: 12px;
+		left: -8px;
+	}
+
+	&:first-child > .grip {
+		display: none;
+	}
+}
+
+.tile {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+
+	> .grip {
+		top: -8px;
+		right: 12px;
+		left: 12px;
+	}
+
+	/* the column's own grip is its first child */
+	&:nth-child(2) > .grip {
+		display: none;
+	}
+
+	/* one tile has what belongs to the window */
+	&:not(.lead) .bar-menu {
+		display: none;
+	}
+}
+
+.app:not(.many) .tile-close {
+	display: none;
 }
 
 /* over the panel's border, clear of its round corners */
@@ -91,13 +169,15 @@
 
 .app.signed-out .side,
 .app.signed-out .bar-menu,
-.app.signed-out .bar-nav {
+.app.signed-out .bar-nav,
+.app.signed-out .bar-tile {
 	display: none;
 }
 
 .panel {
 	container-type: inline-size;
 	container-name: panel;
+	position: relative;
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
@@ -108,6 +188,34 @@
 	border: 1px solid var(--l1);
 	border-radius: var(--r-card);
 	app-region: no-drag;
+}
+
+/* the line that says where the focus is, when there is a choice */
+.panel::before,
+.split-frame::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 0;
+	z-index: 7;
+	height: 2px;
+	background: var(--accent);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s var(--ease);
+}
+
+.app.many:not(.on-github) .tile.cur .panel::before,
+.app:not(.github-hidden, .on-github, .signed-out) .tile.cur .panel::before,
+.app.on-github:not(.github-expanded) .split-frame::before {
+	opacity: 1;
+}
+
+.app.many .tile:not(.cur) .page-title,
+.app.on-github .page-title,
+.app:not(.github-hidden, .on-github) .split-title {
+	color: var(--t3);
 }
 
 .bar {
@@ -129,7 +237,7 @@
 	}
 }
 
-.bar-menu,
+.lead .bar-menu,
 .app.signed-out .bar-page {
 	margin-left: var(--lights);
 }
@@ -166,7 +274,7 @@ html.csd {
 		color: #fff;
 	}
 
-	.bar {
+	.trail .bar {
 		padding-right: 104px;
 	}
 }
@@ -184,7 +292,8 @@ html.inactive {
 	}
 }
 
-.bar-nav {
+.bar-nav,
+.bar-tile {
 	flex: none;
 	display: flex;
 	gap: 2px;
@@ -225,6 +334,11 @@ html.inactive {
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
+
+	/* the line on the panel says it */
+	&:focus {
+		outline: none;
+	}
 }
 
 .scrim {
@@ -236,7 +350,7 @@ html.inactive {
 	.app,
 	.app.side-hidden,
 	.app.signed-out {
-		--bar-top: 0px;
+		--head-top: 0px;
 		--lights: max(0px, calc(var(--tl-inset, 0px) - 8px));
 	}
 
@@ -254,6 +368,28 @@ html.inactive {
 	.panel {
 		border: 0;
 		border-radius: 0;
+
+		&::before {
+			display: none;
+		}
+	}
+
+	/* one tile at a time, which has the window's bar */
+	.tile-col:not(.cur),
+	.tile:not(.cur),
+	.tile > .grip,
+	.tile-col > .grip,
+	#tile-split {
+		display: none;
+	}
+
+	.tile.cur .bar-menu {
+		display: block;
+		margin-left: var(--lights);
+	}
+
+	html.csd .cur .bar {
+		padding-right: 104px;
 	}
 
 	.app .side {

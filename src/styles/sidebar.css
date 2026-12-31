@@ -18,8 +18,8 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	height: calc(var(--bar-top) + 44px);
-	padding: var(--bar-top) 8px 1px max(8px, calc(var(--tl-inset, 0px) - 8px));
+	height: calc(var(--head-top) + 44px);
+	padding: var(--head-top) 8px 1px max(8px, calc(var(--tl-inset, 0px) - 8px));
 	app-region: drag;
 }
 

@@ -21,6 +21,7 @@ use crate::{
 
 /// The mounted panel. The shell opens and closes it.
 pub struct Split {
+    root: NodeId,
     title: NodeId,
     expand: NodeId,
     pane: Pane,
@@ -37,6 +38,16 @@ impl Split {
         let root = element(doc, main, Tag::Aside, "split");
         doc.set_attr(root, "id", "github");
         doc.set_attr(root, "aria-label", "GitHub");
+        // Takes the focus a shortcut brings to the panel.
+        doc.set_attr(root, "tabindex", "-1");
+        let sender = link.clone();
+        doc.on_capture(root, EventKind::PointerDown, move |doc, _| {
+            sender.send(doc, Intent::FocusGitHub);
+        });
+        let sender = link.clone();
+        doc.on(root, EventKind::FocusIn, move |doc, _| {
+            sender.send(doc, Intent::FocusGitHub);
+        });
         let frame = element(doc, root, Tag::Div, "split-frame");
         let bar = element(doc, frame, Tag::Div, "split-bar");
         let title = element(doc, bar, Tag::Div, "split-title");
@@ -93,10 +104,16 @@ impl Split {
             },
         );
         Self {
+            root,
             title,
             expand,
             pane,
         }
+    }
+
+    /// Brings the keyboard into the panel.
+    pub fn take_focus(&self, doc: &mut Document) {
+        doc.focus(self.root);
     }
 
     pub fn connect(&self, wake: Wake) {

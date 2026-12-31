@@ -8,11 +8,12 @@ use std::collections::{BTreeMap, VecDeque};
 use brayer::window::Wake;
 use jiff::{SignedDuration, Timestamp};
 use niuma_core::{
-    AccountState, AccountView, Activity, Answered, AnsweredBy, Autonomy, DecisionKind,
-    DecisionView, DeliveryState, DeliveryView, EventKind, Hold, Hook, HookCreated, HostLoad,
-    HostView, HubEvent, LiveBlock, LiveEntry, LiveFrame, MemberView, NewMessage, NewTask, Op,
-    Owner, PlanItem, PlanState, Priority, Project, RestMode, RestState, Routine, RuntimeView,
-    Settings, Source, Status, TaskDetail, TaskState, TaskView, ToolStatus, Wait, WaitReason,
+    AccountState, AccountView, Activity, Answered, AnsweredBy, Autonomy, ChangedFile, DecisionKind,
+    DecisionView, DeliveryState, DeliveryView, EventKind, FileChange, FileView, FolderEntry,
+    FolderView, Hold, Hook, HookCreated, HostLoad, HostView, HubEvent, LiveBlock, LiveEntry,
+    LiveFrame, Look, LookRequest, MemberView, NewMessage, NewTask, Op, Owner, PlanItem, PlanState,
+    Priority, Project, RestMode, RestState, Routine, RuntimeView, Seen, Settings, Source, Status,
+    TaskDetail, TaskState, TaskView, ToolStatus, Wait, WaitReason, WorkspaceKind, WorkspaceView,
 };
 
 use crate::{
@@ -49,7 +50,7 @@ pub struct Demo {
     files: BTreeMap<String, String>,
     secrets: Vec<String>,
     media: BTreeMap<String, Vec<u8>>,
-    watch: Option<Watch>,
+    watches: Vec<Watch>,
     /// Counts the tokens and secrets handed out, so that no two are alike.
     issued: u32,
     /// Replayed deliveries as they were, and when their outcome arrives.
@@ -109,7 +110,7 @@ impl Demo {
             files: files(),
             secrets: vec!["NPM_TOKEN".to_owned(), "SENTRY_DSN".to_owned()],
             media: BTreeMap::new(),
-            watch: None,
+            watches: Vec::new(),
             issued: 0,
             replays: Vec::new(),
             replies: Vec::new(),
@@ -278,6 +279,10 @@ impl Demo {
                 }),
                 None => out.push(Message::Failed(format!("没有这个文件：{path}"))),
             },
+            Command::Look(request) => out.push(Message::Looked {
+                seen: Ok(self.seen(&request, now)),
+                request,
+            }),
             Command::UploadMedia { name, bytes } => {
                 let url = format!("/media/demo-{}", self.media.len() + 1);
                 self.media.insert(url.clone(), bytes);
@@ -360,14 +365,17 @@ impl Demo {
                     out.push(Message::Delivery(delivery.clone()));
                 }
             }
-            Command::Watch { task } => {
-                self.watch = task.map(|task| Watch {
-                    task,
-                    step: HISTORY,
-                    next_ms: self.now_ms + STEP_MS,
-                });
-                if let Some(watch) = &self.watch {
-                    let task = watch.task.clone();
+            Command::Watch { tasks } => {
+                self.watches.retain(|watch| tasks.contains(&watch.task));
+                for task in tasks {
+                    if self.watches.iter().any(|watch| watch.task == task) {
+                        continue;
+                    }
+                    self.watches.push(Watch {
+                        task: task.clone(),
+                        step: HISTORY,
+                        next_ms: self.now_ms + STEP_MS,
+                    });
                     let entries = self
                         .running(&task)
                         .map(|title| (0..HISTORY).filter_map(|s| entry(s, title, now)).collect())
@@ -380,6 +388,52 @@ impl Demo {
                     }));
                 }
             }
+        }
+    }
+
+    /// What a machine says about the workspace of a task.
+    fn seen(&self, LookRequest { task, look, .. }: &LookRequest, now: Timestamp) -> Seen {
+        let state = self.status.tasks.iter().find(|t| t.id == *task);
+        let Some(state) = state.map(|t| t.state) else {
+            return Seen::Missing;
+        };
+        // One that just closed stays a while; the others were cleaned.
+        let there = !state.closed() || task == "T-0020";
+        match look {
+            Look::Workspace => Seen::Workspace(WorkspaceView {
+                kind: if there {
+                    WorkspaceKind::Worktree
+                } else {
+                    WorkspaceKind::None
+                },
+                path: format!("/Users/azhe/.niuma/work/{task}/repo"),
+                size: if there { 175_112_192 } else { 0 },
+                changed: [
+                    ("assets/icon.png", FileChange::Added),
+                    ("src/tabs/bar.rs", FileChange::Modified),
+                    ("src/tabs/legacy.rs", FileChange::Deleted),
+                ]
+                .into_iter()
+                .filter(|_| there)
+                .map(|(path, change)| ChangedFile {
+                    path: path.to_owned(),
+                    change,
+                })
+                .collect(),
+                uncommitted: 0,
+                unpushed: 0,
+                kept_until: (there && state.closed()).then(|| now + SignedDuration::from_hours(22)),
+            }),
+            _ if !there => Seen::Missing,
+            Look::Folder { path } => folder(path),
+            Look::File { path } => match WORKSPACE.iter().find(|(held, _)| held == path) {
+                Some((_, content)) => Seen::File(FileView {
+                    size: content.len() as u64,
+                    text: (!path.ends_with(".png")).then(|| (*content).to_owned()),
+                    cut: false,
+                }),
+                None => Seen::Missing,
+            },
         }
     }
 
@@ -840,18 +894,19 @@ impl Backend for Demo {
         }
         self.finish_replays(now_ms, &mut out);
         self.finish_replies(now_ms, &mut out);
-        let due = self.watch.as_ref().filter(|watch| watch.next_ms <= now_ms);
-        if let Some(watch) = due
-            && let Some(title) = self.running(&watch.task)
-            && let Some(entry) = entry(watch.step, title, now)
-        {
-            out.push(Message::Live(LiveFrame {
-                task: watch.task.clone(),
-                host: "mac-studio".to_owned(),
-                reset: false,
-                entries: vec![entry],
-            }));
-            if let Some(watch) = &mut self.watch {
+        for at in 0..self.watches.len() {
+            let watch = &self.watches[at];
+            if watch.next_ms <= now_ms
+                && let Some(title) = self.running(&watch.task)
+                && let Some(entry) = entry(watch.step, title, now)
+            {
+                out.push(Message::Live(LiveFrame {
+                    task: watch.task.clone(),
+                    host: "mac-studio".to_owned(),
+                    reset: false,
+                    entries: vec![entry],
+                }));
+                let watch = &mut self.watches[at];
                 watch.step += 1;
                 watch.next_ms = now_ms + STEP_MS;
             }
@@ -864,11 +919,10 @@ impl Backend for Demo {
     }
 
     fn tick_after(&self) -> Option<f64> {
-        self.watch
-            .as_ref()
+        self.watches
+            .iter()
             .filter(|w| w.step < SCRIPT && self.running(&w.task).is_some())
             .map(|w| w.next_ms)
-            .into_iter()
             .chain(self.replays.iter().map(|&(_, due)| due))
             .chain(self.replies.iter().map(|&(_, due)| due))
             .reduce(f64::min)
@@ -1008,6 +1062,61 @@ fn entry(step: usize, title: &str, now: Timestamp) -> Option<LiveEntry> {
         ts: now,
         block,
     })
+}
+
+/// The files of every workspace.
+const WORKSPACE: [(&str, &str); 6] = [
+    (
+        "Cargo.toml",
+        "[package]\nname = \"tern\"\nedition = \"2024\"\n",
+    ),
+    ("README.md", "# Tern\n\n终端。\n"),
+    ("assets/icon.png", "\u{0}PNG"),
+    (
+        "src/main.rs",
+        "mod tabs;\n\nfn main() {\n    tabs::run();\n}\n",
+    ),
+    (
+        "src/tabs/bar.rs",
+        "//! The tab bar.\n\nuse super::Tab;\n\n\
+         /// Moves the dragged tab without laying out the others.\n\
+         pub fn drag(tabs: &mut [Tab], from: usize, to: usize) {\n    \
+         if from != to {\n        tabs.swap(from, to);\n    }\n}\n",
+    ),
+    (
+        "src/tabs/mod.rs",
+        "pub mod bar;\n\npub struct Tab;\n\npub fn run() {}\n",
+    ),
+];
+
+fn folder(path: &str) -> Seen {
+    let prefix = if path.is_empty() {
+        String::new()
+    } else {
+        format!("{path}/")
+    };
+    let mut entries: Vec<FolderEntry> = Vec::new();
+    for (file, content) in WORKSPACE {
+        let Some(rest) = file.strip_prefix(&prefix) else {
+            continue;
+        };
+        let (name, folder) = match rest.split_once('/') {
+            Some((name, _)) => (name, true),
+            None => (rest, false),
+        };
+        if entries.iter().all(|entry| entry.name != name) {
+            entries.push(FolderEntry {
+                name: name.to_owned(),
+                folder,
+                size: if folder { 0 } else { content.len() as u64 },
+            });
+        }
+    }
+    if entries.is_empty() {
+        return Seen::Missing;
+    }
+    entries.sort_by_key(|entry| !entry.folder);
+    Seen::Folder(FolderView { entries, more: 0 })
 }
 
 fn ago(minutes: i64) -> Timestamp {
