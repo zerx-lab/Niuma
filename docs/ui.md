@@ -45,6 +45,12 @@ new one, ⇧⌘D and ⌥ with the button the lower half. ⌘W closes the current
 open. ⌥⌘ with an arrow goes to the tile on that side, and at the right to GitHub. With ⌘ a click on a row or a link
 opens the page in a new tile. The edge between two tiles can be dragged; a double click makes both alike.
 
+A new tile starts on `Page::Pick`, a search over the pages, projects and tasks; what is chosen there, or in the
+sidebar, takes its place. A row of the sidebar can be dragged to an edge of a tile, for a new tile there, or to its
+middle, to open in it. With several tiles, a tile is moved by its bar the same way; in the middle of another the two
+change places. The window is then moved by the sidebar's head and the edge around the tiles. `src/carry.rs` has the
+dragging, `Tiles::shift` the move, which keeps the page as it is.
+
 A line of the accent color at the top says which tile, or GitHub, has the focus, and the titles of the others are
 dimmed. With one panel there is no line. The sidebar, the palette and the shortcuts act on the current tile; a task or
 the team's channel that is already open in another one is gone to instead of opened again. A split that would leave a

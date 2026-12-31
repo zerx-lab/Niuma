@@ -8,6 +8,7 @@ pub mod files;
 pub mod hosts;
 pub mod login;
 pub mod overview;
+pub mod pick;
 pub mod project;
 pub mod project_settings;
 pub mod reports;
@@ -62,6 +63,8 @@ impl Mode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Page {
+    /// Where a new tile's page is chosen; it stays out of the history.
+    Pick,
     Overview(Mode),
     /// By slug.
     Project(String, Mode),
@@ -145,6 +148,7 @@ pub fn mount(
     link: &Link,
 ) -> Box<dyn View> {
     match page {
+        Page::Pick => Box::new(pick::Pick::mount(doc, bar, view, link)),
         Page::Overview(mode) => Box::new(overview::Overview::mount(doc, bar, view, link, *mode)),
         Page::Project(slug, mode) => Box::new(project::ProjectPage::mount(
             doc, bar, view, link, slug, *mode,

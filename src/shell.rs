@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     access::{Access, Alerts, Permission},
+    carry::{self, Cargo},
     feed::PickFiles,
     github::Split,
     lightbox,
@@ -50,7 +51,7 @@ use crate::{
 };
 
 /// Under this width the sidebar is a drawer; `shell.css` says the same.
-const NARROW: f32 = 760.0;
+pub const NARROW: f32 = 760.0;
 /// How often relative times are written again.
 const CLOCK_MS: f64 = 30_000.0;
 /// The hour `休息到明早` ends at, when the default rest hours end.
@@ -68,8 +69,11 @@ pub enum Intent {
     OpenCard(Page, String),
     /// Carries this out in a new tile, when it opens a page.
     Beside(Box<Intent>),
-    /// Gives half of the current tile to a new one.
+    /// Gives half of the current tile to a new one, where its page is chosen.
     SplitTile(Axis),
+    /// Puts what was dragged at this side of the tile with this id, or, with
+    /// none, in its place.
+    Drop(Cargo, u32, Option<Toward>),
     /// Closes the current tile, or GitHub when that has the focus.
     CloseTile,
     /// The tile with this id is the current one.
@@ -906,15 +910,12 @@ impl Shell {
                 let page = self.visited(project);
                 self.open(doc, page, None);
             }
-            Intent::Beside(intent) => match *intent {
-                Intent::Open(page) | Intent::OpenCard(page, _) => self.open_beside(doc, page),
-                Intent::Visit(project) => {
-                    let page = self.visited(project);
-                    self.open_beside(doc, page);
-                }
-                other => self.handle(doc, other),
+            Intent::Beside(intent) => match self.leads_to(&intent) {
+                Some((page, _)) => self.open_beside(doc, page),
+                None => self.handle(doc, *intent),
             },
             Intent::SplitTile(axis) => self.split_tile(doc, axis),
+            Intent::Drop(cargo, tile, side) => self.drop_at(doc, cargo, tile, side),
             Intent::CloseTile if self.on_github => self.close_github(doc),
             Intent::CloseTile => {
                 self.tiles.close(doc);
@@ -1143,20 +1144,75 @@ impl Shell {
         }
     }
 
+    /// The page an intent opens, if it does, and the card on it.
+    fn leads_to(&self, intent: &Intent) -> Option<(Page, Option<String>)> {
+        match intent {
+            Intent::Open(page) => Some((page.clone(), None)),
+            Intent::OpenCard(page, card) => Some((page.clone(), Some(card.clone()))),
+            Intent::Visit(project) => Some((self.visited(project.clone()), None)),
+            _ => None,
+        }
+    }
+
     /// Goes to the tile that shows `page`, else opens it in the current one;
     /// either way at what its reader comes for, or at the `card`.
     fn open(&mut self, doc: &mut Document, page: Page, card: Option<&str>) {
         self.leave_github(doc);
-        if let Some(id) = self.tiles.showing(&page) {
+        // A new tile gets the page chosen for it, wherever else that is open.
+        let shown = match self.tiles.page() {
+            Page::Pick => None,
+            _ => self.tiles.showing(&page),
+        };
+        if let Some(id) = shown {
             self.tiles.select(doc, id);
             self.close_drawer(doc);
         } else {
-            let trail = &mut self.tiles.current_mut().trail;
-            trail.back.push(std::mem::replace(&mut trail.page, page));
-            trail.forward.clear();
-            self.show(doc);
+            self.turn_to(doc, page);
         }
         self.tiles.current_mut().view.reveal(doc, card);
+        self.render(doc, Changes::default());
+    }
+
+    /// The current tile shows `page`, with the last one in its history.
+    fn turn_to(&mut self, doc: &mut Document, page: Page) {
+        let trail = &mut self.tiles.current_mut().trail;
+        let last = std::mem::replace(&mut trail.page, page);
+        if last != Page::Pick {
+            trail.back.push(last);
+        }
+        trail.forward.clear();
+        self.show(doc);
+    }
+
+    /// Puts `cargo` at `side` of the tile `tile`, or in its place.
+    fn drop_at(&mut self, doc: &mut Document, cargo: Cargo, tile: u32, side: Option<Toward>) {
+        self.leave_github(doc);
+        match cargo {
+            Cargo::Tile(id) => self.tiles.shift(doc, id, tile, side),
+            Cargo::Page(intent) => {
+                let Some((page, card)) = self.leads_to(&intent) else {
+                    return;
+                };
+                let open = self.tiles.working(&page).filter(|&id| id != tile);
+                match (side, open) {
+                    // Work open in another tile moves with its tile.
+                    (Some(_), Some(id)) => self.tiles.shift(doc, id, tile, side),
+                    (Some(side), None) => {
+                        self.tiles.select(doc, tile);
+                        self.tiles.split(doc, side, page);
+                        self.shown(doc);
+                    }
+                    (None, _) => {
+                        self.tiles.select(doc, tile);
+                        if *self.tiles.page() != page {
+                            self.turn_to(doc, page);
+                        }
+                    }
+                }
+                self.tiles.current_mut().view.reveal(doc, card.as_deref());
+            }
+        }
+        self.tiles.take_focus(doc);
         self.render(doc, Changes::default());
     }
 
@@ -1168,7 +1224,7 @@ impl Shell {
         match axis {
             Some(axis) if self.tiles.showing(&page).is_none() => {
                 self.leave_github(doc);
-                self.tiles.split(doc, axis, page);
+                self.tiles.split(doc, toward(axis), page);
                 self.shown(doc);
             }
             _ => self.open(doc, page, None),
@@ -1191,10 +1247,10 @@ impl Shell {
             return;
         }
         self.leave_github(doc);
-        let page = Page::Overview(self.prefs.overview);
-        self.tiles.split(doc, axis, page);
+        self.tiles.split(doc, toward(axis), Page::Pick);
         self.shown(doc);
-        self.tiles.take_focus(doc);
+        // Its search has the focus.
+        self.tiles.current_mut().view.reveal(doc, None);
     }
 
     /// The focus goes to the tiles, which show again if GitHub had their room.
@@ -1911,6 +1967,20 @@ fn closes_tile(doc: &Document) -> bool {
         .is_some_and(|app| doc.has_class(app, "many") || doc.has_class(app, "on-github"))
 }
 
+/// Where a split without a side of its own puts the new tile.
+const fn toward(axis: Axis) -> Toward {
+    match axis {
+        Axis::Across => Toward::Right,
+        Axis::Down => Toward::Down,
+    }
+}
+
+/// A row that opens a page with a click, or where it is dragged to.
+fn opens(doc: &mut Document, node: NodeId, link: &Link, intent: Intent) {
+    carry::draggable(doc, node, Cargo::Page(Box::new(intent.clone())));
+    on_click(doc, node, link, intent);
+}
+
 fn on_click(doc: &mut Document, node: NodeId, link: &Link, intent: Intent) {
     let link = link.clone();
     doc.on(node, EventKind::Click, move |doc, ev| {
@@ -2141,7 +2211,7 @@ impl Sidebar {
                 </div>
             </footer>
         );
-        on_click(doc, overview, link, Intent::Visit(None));
+        opens(doc, overview, link, Intent::Visit(None));
         for (node, page) in [
             (chat, Page::Chat),
             (automation, Page::Automation),
@@ -2149,7 +2219,7 @@ impl Sidebar {
             (hosts, Page::Hosts),
             (settings, Page::Settings(Section::General)),
         ] {
-            on_click(doc, node, link, Intent::Open(page));
+            opens(doc, node, link, Intent::Open(page));
         }
         on_click(doc, new_project, link, Intent::NewProject);
         for (parent, id, icon, label, intent) in [
@@ -2280,11 +2350,10 @@ fn mount_group(doc: &mut Document, link: &Link, group: &Group) -> (NodeId, Group
     let hidden_cards = state_dot(doc, name, Dot::Card);
     let count = element(doc, name, Tag::Span, "aside");
     // The work without a project has no page; its name folds it.
-    let intent = match group.project {
-        Some(project) => Intent::Visit(Some(project.slug.clone())),
-        None => Intent::Fold(key.to_owned()),
-    };
-    on_click(doc, name, link, intent);
+    match group.project {
+        Some(project) => opens(doc, name, link, Intent::Visit(Some(project.slug.clone()))),
+        None => on_click(doc, name, link, Intent::Fold(key.to_owned())),
+    }
 
     let title = group
         .project
@@ -2340,7 +2409,7 @@ fn mount_row(doc: &mut Document, link: &Link, id: String, intent: Intent) -> (No
     let time = element(doc, row, Tag::Span, "aside");
     let moon = element(doc, row, Tag::Span, "aside");
     doc.mount_component::<AnyIcon>(moon, Icon::Moon.to_any());
-    on_click(doc, row, link, intent);
+    opens(doc, row, link, intent);
     (
         row,
         RowNodes {

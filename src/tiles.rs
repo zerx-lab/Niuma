@@ -11,6 +11,7 @@ use brayer::{
 };
 
 use crate::{
+    carry::{self, Cargo, TileId},
     pages::{self, Page, View},
     shell::{Intent, Link},
     text,
@@ -18,7 +19,7 @@ use crate::{
 };
 
 /// The room between two tiles; `shell.css` says the same.
-const GAP: f32 = 8.0;
+pub const GAP: f32 = 8.0;
 /// How far an arrow key moves an edge.
 const STEP: f32 = 16.0;
 
@@ -38,6 +39,11 @@ impl Axis {
         }
     }
 
+    /// Whether `node`, a tile or a column, is large enough to be two.
+    pub fn halves(self, doc: &mut Document, node: NodeId) -> bool {
+        self.size(doc, node) >= 2.0 * self.least() + GAP
+    }
+
     fn size(self, doc: &mut Document, node: NodeId) -> f32 {
         let rect = doc.rect(node).raw();
         match self {
@@ -53,6 +59,20 @@ pub enum Toward {
     Right,
     Up,
     Down,
+}
+
+impl Toward {
+    pub const fn axis(self) -> Axis {
+        match self {
+            Self::Left | Self::Right => Axis::Across,
+            Self::Up | Self::Down => Axis::Down,
+        }
+    }
+
+    /// Whether what is on this side comes before what it is beside.
+    const fn before(self) -> bool {
+        matches!(self, Self::Left | Self::Up)
+    }
 }
 
 /// The page of a tile and those before and after it.
@@ -102,10 +122,12 @@ impl Tile {
         let root = doc.create(Tag::Div);
         doc.add_class(root, "tile");
         doc.set_attr(root, "id", format!("tile-{id}"));
+        doc.set_state(root, TileId(id));
         doc.insert_before(column, root, before);
         // Before what is pressed acts, so that it acts on its own tile.
         let sender = link.clone();
         doc.on_capture(root, EventKind::PointerDown, move |doc, _| {
+            carry::forget(doc);
             sender.send(doc, Intent::FocusTile(id));
         });
         let sender = link.clone();
@@ -116,6 +138,7 @@ impl Tile {
 
         let panel = element(doc, root, Tag::Section, "panel");
         let head = element(doc, panel, Tag::Header, "bar");
+        carry::draggable(doc, head, Cargo::Tile(id));
         let toggle = element(doc, head, Tag::Div, "bar-menu");
         let nav = element(doc, head, Tag::Div, "bar-nav");
         let bar = element(doc, head, Tag::Div, "bar-page");
@@ -271,6 +294,7 @@ impl Tiles {
     ) -> Self {
         let root = element(doc, main, Tag::Div, "tiles");
         doc.set_attr(root, "id", "tiles");
+        carry::droppable(doc, main, root, link);
         let columns = layout
             .columns
             .into_iter()
@@ -333,14 +357,16 @@ impl Tiles {
 
     /// The column and the row of the current tile.
     fn at(&self) -> (usize, usize) {
-        self.columns
-            .iter()
-            .enumerate()
-            .find_map(|(column, held)| {
-                let row = held.tiles.iter().position(|tile| tile.id == self.current)?;
-                Some((column, row))
-            })
+        self.find(self.current)
             .expect("the current tile is one of them")
+    }
+
+    /// The column and the row of the tile `id`.
+    fn find(&self, id: u32) -> Option<(usize, usize)> {
+        self.columns.iter().enumerate().find_map(|(column, held)| {
+            let row = held.tiles.iter().position(|tile| tile.id == id)?;
+            Some((column, row))
+        })
     }
 
     pub fn current(&self) -> &Tile {
@@ -379,6 +405,11 @@ impl Tiles {
         if self.page() == page {
             return Some(self.current);
         }
+        self.working(page)
+    }
+
+    /// The tile where `page`, a task or the team's channel, is worked in.
+    pub fn working(&self, page: &Page) -> Option<u32> {
         matches!(page, Page::Task(_) | Page::Chat)
             .then(|| self.iter().find(|tile| tile.trail.page == *page))
             .flatten()
@@ -403,12 +434,14 @@ impl Tiles {
 
     /// Whether the current tile is large enough to be two.
     pub fn has_room(&self, doc: &mut Document, axis: Axis) -> bool {
-        axis.size(doc, self.current().nodes.root) >= 2.0 * axis.least() + GAP
+        axis.halves(doc, self.current().nodes.root)
     }
 
-    /// Gives half of the current tile to a new one with `page`, which becomes
-    /// the current one.
-    pub fn split(&mut self, doc: &mut Document, axis: Axis, page: Page) {
+    /// Gives the half of the current tile at this side to a new one with
+    /// `page`, which becomes the current one.
+    pub fn split(&mut self, doc: &mut Document, side: Toward, page: Page) {
+        let axis = side.axis();
+        let after = usize::from(!side.before());
         let (column, row) = self.at();
         let id = self.next;
         self.next += 1;
@@ -417,24 +450,135 @@ impl Tiles {
             Axis::Across => {
                 freeze(doc, self.root, axis);
                 let half = halve(doc, self.columns[column].node);
-                let before = self.columns.get(column + 1).map(|next| next.node);
+                let before = self.columns.get(column + after).map(|next| next.node);
                 let node = mount_column(doc, self.root, before, half);
                 let tile = Tile::mount(doc, node, None, link, id, page.into());
                 let tiles = vec![tile];
-                self.columns.insert(column + 1, Column { node, tiles });
+                self.columns.insert(column + after, Column { node, tiles });
             }
             Axis::Down => {
                 let Column { node, tiles } = &mut self.columns[column];
                 freeze(doc, *node, axis);
                 let half = halve(doc, tiles[row].nodes.root);
-                let before = tiles.get(row + 1).map(|next| next.nodes.root);
+                let before = tiles.get(row + after).map(|next| next.nodes.root);
                 let tile = Tile::mount(doc, *node, before, link, id, page.into());
                 set_grow(doc, tile.nodes.root, half);
-                tiles.insert(row + 1, tile);
+                tiles.insert(row + after, tile);
             }
         }
         self.current = id;
         self.mark(doc);
+    }
+
+    /// Moves the tile `id` to this side of the tile `target`, or has the two
+    /// change places, and makes it the current one. Its page stays as it is.
+    pub fn shift(&mut self, doc: &mut Document, id: u32, target: u32, side: Option<Toward>) {
+        let (Some(from), Some(to)) = (self.find(id), self.find(target)) else {
+            return;
+        };
+        self.current = id;
+        match side {
+            None => self.swap(doc, from, to),
+            Some(side) => {
+                let after = usize::from(!side.before());
+                let alone = self.columns[from.0].tiles.len() == 1;
+                match side.axis() {
+                    Axis::Across if alone && id == target => {}
+                    Axis::Across if alone => {
+                        let moved = self.columns.remove(from.0);
+                        let at = to.0 - usize::from(from.0 < to.0) + after;
+                        let next = self.columns.get(at).map(|next| next.node);
+                        doc.insert_before(self.root, moved.node, next);
+                        self.columns.insert(at, moved);
+                    }
+                    Axis::Across => {
+                        freeze(doc, self.root, Axis::Across);
+                        let half = halve(doc, self.columns[to.0].node);
+                        let tile = self.lift(doc, from);
+                        let at = to.0 + after;
+                        let next = self.columns.get(at).map(|next| next.node);
+                        let node = mount_column(doc, self.root, next, half);
+                        doc.append(node, tile.nodes.root);
+                        set_grow(doc, tile.nodes.root, 1.0);
+                        let tiles = vec![tile];
+                        self.columns.insert(at, Column { node, tiles });
+                    }
+                    Axis::Down if id == target => {}
+                    Axis::Down if from.0 == to.0 => {
+                        let Column { node, tiles } = &mut self.columns[to.0];
+                        let tile = tiles.remove(from.1);
+                        let at = to.1 - usize::from(from.1 < to.1) + after;
+                        let next = tiles.get(at).map(|next| next.nodes.root);
+                        doc.insert_before(*node, tile.nodes.root, next);
+                        tiles.insert(at, tile);
+                    }
+                    Axis::Down => {
+                        let Column { node, tiles } = &self.columns[to.0];
+                        let node = *node;
+                        freeze(doc, node, Axis::Down);
+                        let half = halve(doc, tiles[to.1].nodes.root);
+                        let at = to.1 + after;
+                        let next = tiles.get(at).map(|next| next.nodes.root);
+                        let tile = if alone {
+                            self.columns[from.0].tiles.remove(from.1)
+                        } else {
+                            self.lift(doc, from)
+                        };
+                        doc.insert_before(node, tile.nodes.root, next);
+                        set_grow(doc, tile.nodes.root, half);
+                        self.columns[to.0].tiles.insert(at, tile);
+                        if alone {
+                            freeze(doc, self.root, Axis::Across);
+                            let gone = self.columns.remove(from.0).node;
+                            let heir = self.columns[from.0.saturating_sub(1)].node;
+                            inherit(doc, heir, gone);
+                            doc.remove(gone);
+                        }
+                    }
+                }
+            }
+        }
+        self.mark(doc);
+    }
+
+    /// Takes a tile out of a column with others; its neighbor gets its room.
+    /// Its node is still there, to be put elsewhere.
+    fn lift(&mut self, doc: &mut Document, (column, row): (usize, usize)) -> Tile {
+        let Column { node, tiles } = &mut self.columns[column];
+        freeze(doc, *node, Axis::Down);
+        let tile = tiles.remove(row);
+        let heir = tiles[row.saturating_sub(1)].nodes.root;
+        inherit(doc, heir, tile.nodes.root);
+        tile
+    }
+
+    /// Two tiles change places; each place keeps its size.
+    fn swap(&mut self, doc: &mut Document, one: (usize, usize), other: (usize, usize)) {
+        let (first, second) = (one.min(other), one.max(other));
+        if first == second {
+            return;
+        }
+        if first.0 == second.0 {
+            self.columns[first.0].tiles.swap(first.1, second.1);
+        } else {
+            let (left, right) = self.columns.split_at_mut(second.0);
+            mem::swap(
+                &mut left[first.0].tiles[first.1],
+                &mut right[0].tiles[second.1],
+            );
+        }
+        let [a, b] = [first, second].map(|(column, row)| {
+            let root = self.columns[column].tiles[row].nodes.root;
+            (root, grow(doc, root))
+        });
+        set_grow(doc, a.0, b.1);
+        set_grow(doc, b.0, a.1);
+        // The last first: the tile after each is in its place by then.
+        for (column, row) in [second, first] {
+            let Column { node, tiles } = &self.columns[column];
+            let next = tiles.get(row + 1).map(|next| next.nodes.root);
+            doc.insert_before(*node, tiles[row].nodes.root, next);
+        }
     }
 
     /// Closes the current tile, unless it is the only one. Its neighbor takes
@@ -460,8 +604,7 @@ impl Tiles {
             self.current = heir.id;
             (gone, heir.nodes.root)
         };
-        let room = grow(doc, heir) + grow(doc, gone) + GAP;
-        set_grow(doc, heir, room);
+        inherit(doc, heir, gone);
         doc.remove(gone);
         self.mark(doc);
     }
@@ -534,6 +677,12 @@ fn freeze(doc: &mut Document, parent: NodeId, axis: Axis) {
             set_grow(doc, child, size);
         }
     }
+}
+
+/// Gives `heir` the room of `gone`, both frozen.
+fn inherit(doc: &mut Document, heir: NodeId, gone: NodeId) {
+    let room = grow(doc, heir) + grow(doc, gone) + GAP;
+    set_grow(doc, heir, room);
 }
 
 /// Takes half the room of `node`, which is frozen, for a new neighbor.
@@ -693,6 +842,111 @@ mod tests {
         assert_eq!(tiles(&mut session), ["tile-1", "tile-2:task*"]);
         run(&mut session, &["key alt+cmd+ArrowLeft", "wait 100"]);
         assert_eq!(tiles(&mut session), ["tile-1*", "tile-2:task"]);
+    }
+
+    /// Drags from the middle of `from` to this share of the tile `to`.
+    fn drag(session: &mut Session<Niuma>, from: &str, to: &str, share: [f32; 2]) {
+        let to = node(session, to);
+        let doc = session.app().ui();
+        let from = doc.query_all(from).expect("a selector")[0];
+        let from = doc.rect(from).raw().center();
+        let to = doc.rect(to).raw();
+        let (x, y) = (to.x + to.w * share[0], to.y + to.h * share[1]);
+        run(
+            session,
+            &[
+                &format!("down {} {}", from.x, from.y),
+                &format!("move {} {}", from.x + 10.0, from.y + 10.0),
+                &format!("move {x} {y}"),
+                &format!("move {x} {y}"),
+                "up",
+                "wait 300",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_new_tile_asks_what_to_open_and_forgets_it_did() {
+        let mut session = open(760.0);
+        run(
+            &mut session,
+            &["key cmd+d", "wait 100", "type \"T-none\"", "wait 100"],
+        );
+        let section = "#tile-2 .pick-section:not([hidden])";
+        let doc = session.app().ui();
+        assert!(doc.query_all(section).expect("a selector").is_empty());
+        run(
+            &mut session,
+            &["key cmd+a", "type \"机器\"", "key Enter", "wait 300"],
+        );
+        let tile = node(&mut session, "tile-2");
+        let doc = session.app().ui();
+        let title = find_within(doc, tile, "page-title").expect("a title");
+        assert_eq!(doc.text_content(title), "机器");
+        let back = find_within(doc, tile, "nav-back").expect("a button");
+        assert!(doc.has_class(back, "dis"), "nothing to go back to");
+    }
+
+    #[test]
+    fn a_row_dragged_to_an_edge_opens_there_and_in_the_middle_in_place() {
+        let mut session = open(760.0);
+        drag(&mut session, "#row-T-0012", "tile-1", [0.05, 0.5]);
+        assert_eq!(tiles(&mut session), ["tile-2:task*", "tile-1"]);
+        // It is open: its tile moves instead of a second one opening.
+        drag(&mut session, "#row-T-0012", "tile-1", [0.5, 0.95]);
+        assert_eq!(tiles(&mut session), ["tile-1", "tile-2:task*"]);
+        drag(&mut session, "#row-T-0014", "tile-1", [0.5, 0.5]);
+        assert_eq!(tiles(&mut session), ["tile-1:task*", "tile-2:task"]);
+        // Given up with Escape, a drag changes nothing.
+        let at = node(&mut session, "row-T-0013");
+        let at = session.app().ui().rect(at).raw().center();
+        run(
+            &mut session,
+            &[
+                &format!("down {} {}", at.x, at.y),
+                &format!("move {} {}", at.x + 300.0, at.y),
+                "key Escape",
+                "up",
+                "wait 300",
+            ],
+        );
+        assert_eq!(tiles(&mut session), ["tile-1:task*", "tile-2:task"]);
+    }
+
+    #[test]
+    fn a_tile_moves_by_its_bar_and_the_only_one_moves_the_window() {
+        let mut session = open(760.0);
+        let bar = |session: &mut Session<Niuma>| {
+            let doc = session.app().ui();
+            let title = doc.query_all("#tile-1 .page-title").expect("a selector")[0];
+            let at = doc.rect(title).raw().center();
+            doc.drag_region_at(at.x, at.y)
+        };
+        assert!(bar(&mut session));
+        run(&mut session, &["click \"#row-T-0012\" cmd", "wait 300"]);
+        assert_eq!(tiles(&mut session), ["tile-1", "tile-2:task*"]);
+        assert!(!bar(&mut session));
+
+        let title = "#tile-1 .page-title";
+        // Past the other column, though neither has room for a third.
+        drag(&mut session, title, "tile-2", [0.95, 0.5]);
+        assert_eq!(tiles(&mut session), ["tile-2:task", "tile-1*"]);
+        drag(&mut session, title, "tile-2", [0.5, 0.5]);
+        assert_eq!(tiles(&mut session), ["tile-1*", "tile-2:task"]);
+        // Into the other's column, over it, and out again.
+        drag(&mut session, title, "tile-2", [0.5, 0.95]);
+        assert_eq!(tiles(&mut session), ["tile-2:task", "tile-1*"]);
+        let width = |session: &mut Session<Niuma>, id: &str| {
+            let node = node(session, id);
+            session.app().ui().rect(node).raw().w
+        };
+        let whole = width(&mut session, "tiles");
+        assert!((width(&mut session, "tile-1") - whole).abs() < 1.0);
+        drag(&mut session, title, "tile-2", [0.5, 0.05]);
+        assert_eq!(tiles(&mut session), ["tile-1*", "tile-2:task"]);
+        drag(&mut session, title, "tile-1", [0.98, 0.5]);
+        assert_eq!(tiles(&mut session), ["tile-2:task", "tile-1*"]);
+        assert!(width(&mut session, "tile-1") < whole / 2.0);
     }
 
     #[test]

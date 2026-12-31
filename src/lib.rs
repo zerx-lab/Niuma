@@ -3,6 +3,7 @@
 mod access;
 mod agent;
 mod card;
+mod carry;
 mod compose;
 mod demo;
 mod feed;

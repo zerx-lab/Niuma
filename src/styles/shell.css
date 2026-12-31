@@ -237,6 +237,56 @@
 	}
 }
 
+/* With others beside it, a tile is moved by its bar; the window still by the
+   sidebar's head and the edge around the tiles. */
+.app.many .bar {
+	app-region: no-drag;
+	cursor: grab;
+}
+
+body.carrying,
+body.carrying * {
+	cursor: grabbing;
+}
+
+.tile:has(> .panel > .bar.carried) {
+	opacity: 0.5;
+}
+
+/* where what is dragged would go */
+.drop-mark {
+	position: absolute;
+	z-index: 9;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 12px;
+	background: var(--accent-tint);
+	border: 2px solid var(--accent);
+	border-radius: var(--r-card);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s var(--ease);
+
+	&.on {
+		opacity: 1;
+		transition: left 0.14s var(--out), top 0.14s var(--out), width 0.14s var(--out),
+			height 0.14s var(--out), opacity 0.12s var(--ease);
+	}
+}
+
+.drop-name {
+	max-width: 100%;
+	padding: 6px 12px;
+	overflow: hidden;
+	background: var(--bg-3);
+	border: 1px solid var(--l2);
+	border-radius: var(--r-ctl);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .lead .bar-menu,
 .app.signed-out .bar-page {
 	margin-left: var(--lights);
@@ -381,6 +431,11 @@ html.inactive {
 	.tile-col > .grip,
 	#tile-split {
 		display: none;
+	}
+
+	.app.many .bar {
+		app-region: drag;
+		cursor: auto;
 	}
 
 	.tile.cur .bar-menu {

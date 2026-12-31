@@ -5,6 +5,9 @@ wait 600
 key cmd+d
 wait 300
 shot split-right
+type "机器"
+wait 200
+shot pick-search
 click "#card-D-0003"
 wait 400
 shot tasks-beside
@@ -13,6 +16,15 @@ wait 300
 click "#nav-chat"
 wait 400
 shot three
+hover "#card-D-0003"
+down
+move 700 300
+move 1330 200
+wait 300
+shot drag-row
+key Escape
+up
+wait 300
 key alt+cmd+ArrowLeft
 wait 300
 shot focus-left

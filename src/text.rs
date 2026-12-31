@@ -152,6 +152,10 @@ pub const TILE_SPLIT: Text = Text::new(
     "向右分屏（⌘D），按住 ⌥ 向下分屏（⇧⌘D）",
     "Split right (⌘D), with ⌥ split down (⇧⌘D)",
 );
+pub const TILE_PICK: Text = Text::new("选择内容", "Choose a page");
+pub const TILE_PICK_SEARCH: Text =
+    Text::new("搜索页面、项目或任务", "Search pages, projects and tasks");
+pub const TILE_PICK_NONE: Text = Text::new("没有匹配的内容", "Nothing matches");
 pub const TILE_SPLIT_RIGHT: Text = Text::new("向右分屏", "Split right");
 pub const TILE_SPLIT_DOWN: Text = Text::new("向下分屏", "Split down");
 pub const TILE_CLOSE: Text = Text::new("关闭分屏（⌘W）", "Close pane (⌘W)");
