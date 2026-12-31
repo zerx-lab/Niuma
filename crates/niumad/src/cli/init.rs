@@ -10,8 +10,9 @@ use niuma_core::{HostSettings, Language, Settings, store::Store};
 use niuma_hub::{Error as HubError, Hub, LoginDelivery};
 
 use super::{
-    InitArgs, JoinArgs, RUNTIME_HINT, ask, cloud, confirm, daemon, default_caps, gh_api, host_name,
-    machine, machine_name, service, unused_name, with_session,
+    GH_ADD_WORKFLOW, GH_LOGIN, InitArgs, JoinArgs, RUNTIME_HINT, ask, cloud, confirm, daemon,
+    default_caps, gh_api, gh_lacks_workflow, host_name, machine, machine_name, service,
+    unused_name, with_session,
 };
 use crate::{
     home::{Home, Local},
@@ -108,7 +109,11 @@ fn owner(args: &InitArgs) -> Result<Owner> {
     };
     let github = args.github.clone().or_else(|| field("login"));
     if github.is_none() {
-        println!("提示：gh 还没登录（gh auth login），处理 issue 和 PR 需要它。");
+        println!("提示：gh 还没登录（{GH_LOGIN}），处理 issue 和 PR 需要它。");
+    } else if gh_lacks_workflow() {
+        println!(
+            "提示：gh 的登录缺少 workflow 权限，推送不了 CI 配置的改动。运行 {GH_ADD_WORKFLOW}"
+        );
     }
     let github = github.unwrap_or_default();
     let name = match &args.name {

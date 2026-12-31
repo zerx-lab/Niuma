@@ -230,14 +230,24 @@ pub fn scan(ctx: &Arc<Ctx>, name: &str) {
 
 async fn tell(ctx: &Ctx, name: &str, error: &anyhow::Error) {
     let settings = ctx.settings();
-    let text = tr!(
+    let error = format!("{error:#}");
+    let mut text = tr!(
         settings,
         "流程 {} 连续 {} 次查不到要做的事：{}",
         "The flow {} could not look for work {} times in a row: {}",
         name,
         FAILURES,
-        format!("{error:#}")
+        error
     );
+    // GitHub's words when a push changes `.github/workflows`.
+    if error.contains("without `workflow` scope") {
+        text.push_str(&tr!(
+            settings,
+            "\n\ngh 的登录缺少 workflow 权限，在 {} 上运行 `gh auth refresh -h github.com -s workflow`",
+            "\n\nThe login of gh lacks the workflow scope. On {}, run `gh auth refresh -h github.com -s workflow`",
+            ctx.local.host
+        ));
+    }
     let project = settings
         .routines
         .get(name)

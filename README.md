@@ -71,7 +71,7 @@ Claude Code · Codex · Oh My Pi (omp) · Gemini CLI · OpenCode · GitHub Copil
 
 ## 快速开始
 
-**准备**：[Rust](https://rustup.rs) 工具链、[Bun](https://bun.sh)、[just](https://just.systems)、一个 Cloudflare 账号，以及至少一个已登录的 agent CLI。处理 GitHub 仓库还需要登录 `gh`。
+**准备**：[Rust](https://rustup.rs) 工具链、[Bun](https://bun.sh)、[just](https://just.systems)、一个 Cloudflare 账号，以及至少一个已登录的 agent CLI。处理 GitHub 仓库还需要登录 `gh`：`gh auth login -s workflow`，没有 `workflow` 权限就推送不了 CI 配置的改动。
 
 ```sh
 git clone https://github.com/zerx-lab/Niuma.git

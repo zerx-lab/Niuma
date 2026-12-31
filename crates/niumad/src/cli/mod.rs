@@ -508,6 +508,37 @@ fn gh_api(args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
+/// Signs `gh` in with all the team needs, and adds what a login lacks.
+const GH_LOGIN: &str = "gh auth login -h github.com -s workflow";
+const GH_ADD_WORKFLOW: &str = "gh auth refresh -h github.com -s workflow";
+
+/// Whether GitHub refuses this machine's pushes of commits that change
+/// workflow files. An old `gh` does not say; that counts as no.
+fn gh_lacks_workflow() -> bool {
+    let program = std::env::var_os("NIUMA_GH").unwrap_or_else(|| "gh".into());
+    Process::new(program)
+        .args(["auth", "status", "--active", "--hostname", "github.com"])
+        .args(["--json", "hosts"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+        .is_some_and(|status| lacks_workflow(&status))
+}
+
+fn lacks_workflow(status: &serde_json::Value) -> bool {
+    status["hosts"]["github.com"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|login| login["active"] == true)
+        .filter_map(|login| login["scopes"].as_str())
+        // A fine-grained token has permissions, not scopes.
+        .any(|scopes| {
+            !scopes.is_empty() && scopes.split(',').all(|scope| scope.trim() != "workflow")
+        })
+}
+
 /// `owner/name` in lowercase, as projects keep repositories.
 fn repository(text: &str) -> Result<String> {
     let part = |part: &str| {
@@ -574,6 +605,30 @@ mod tests {
     use clap::error::ErrorKind;
 
     use super::*;
+
+    #[test]
+    fn only_an_active_login_with_scopes_can_lack_one() {
+        let lacks = |logins: serde_json::Value| {
+            lacks_workflow(&serde_json::json!({ "hosts": { "github.com": logins } }))
+        };
+        let login =
+            |active: bool, scopes: &str| serde_json::json!({ "active": active, "scopes": scopes });
+        assert!(lacks(serde_json::json!([login(
+            true,
+            "gist, read:org, repo"
+        )])));
+        assert!(!lacks(serde_json::json!([login(
+            true,
+            "gist, repo, workflow"
+        )])));
+        assert!(!lacks(serde_json::json!([
+            login(false, "repo"),
+            login(true, "repo, workflow")
+        ])));
+        // A fine-grained token, and nobody signed in.
+        assert!(!lacks(serde_json::json!([login(true, "")])));
+        assert!(!lacks(serde_json::Value::Null));
+    }
 
     fn run(line: &[&str]) -> Result<Invocation, ErrorKind> {
         parse(line.iter().map(OsString::from).collect()).map_err(|error| error.kind())

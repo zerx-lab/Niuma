@@ -11,7 +11,7 @@ use niuma_hub::{Error as HubError, Hub};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::{RUNTIME_HINT, daemon, gh_api, machine};
+use super::{GH_ADD_WORKFLOW, GH_LOGIN, RUNTIME_HINT, daemon, gh_api, gh_lacks_workflow, machine};
 use crate::{
     accounts::Pick,
     ctx::Ctx,
@@ -281,12 +281,22 @@ async fn github(report: &mut Report, client: Option<&Hub>, projects: &[Project])
         .stdin(std::process::Stdio::null())
         .output()
         .is_ok_and(|output| output.status.success());
-    if signed_in {
+    if signed_in && gh_lacks_workflow() {
+        report.warn(
+            "gh",
+            "登录缺少 workflow 权限，推送改了 .github/workflows 的提交会被 GitHub 拒绝",
+            GH_ADD_WORKFLOW,
+        );
+    } else if signed_in {
         report.ok("gh", "已登录");
     } else if repos.is_empty() {
-        report.warn("gh", "没装或没登录", "接仓库前运行 gh auth login");
+        report.warn("gh", "没装或没登录", format!("接仓库前运行 {GH_LOGIN}"));
     } else {
-        report.fail("gh", "没装或没登录", "装 GitHub CLI 并运行 gh auth login");
+        report.fail(
+            "gh",
+            "没装或没登录",
+            format!("装 GitHub CLI 并运行 {GH_LOGIN}"),
+        );
     }
 
     let Some(client) = client else {
