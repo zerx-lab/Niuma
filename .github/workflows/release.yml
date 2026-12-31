@@ -18,7 +18,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: ["ci/release"]
   workflow_dispatch:
 
 permissions:
@@ -86,8 +85,7 @@ jobs:
           STENCIL_FIXTURE_ROOT: ${{ github.workspace }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./target/dist/*.deb
-          ldd /usr/bin/niuma
+          sudo apt-get install -y ./target/dist/*.deb desktop-file-utils
           desktop-file-validate /usr/share/applications/com.zerxlab.niuma.desktop
           niuma shot main --out "$RUNNER_TEMP/shots"
           ls -l "$RUNNER_TEMP/shots"

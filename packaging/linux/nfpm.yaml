@@ -35,12 +35,14 @@ contents:
   - src: THIRD-PARTY-NOTICES.md
     dst: /usr/share/doc/niuma/THIRD-PARTY-NOTICES.md
 
-# Opened at run time, so no tool finds them in the binary. It draws with
-# Vulkan or OpenGL, whichever is there.
+# All but the C and C++ runtimes are opened at run time, so `ldd` does not show
+# them. It draws with Vulkan or OpenGL, whichever is there.
 overrides:
   deb:
     depends:
       - libc6 (>= 2.35)
+      - libgcc-s1
+      - libstdc++6
       - libxkbcommon0
       - libxkbcommon-x11-0
       - libvulkan1 | libegl1
@@ -51,6 +53,8 @@ overrides:
   rpm:
     depends:
       - glibc >= 2.35
+      - libgcc
+      - libstdc++
       - libxkbcommon
       - libxkbcommon-x11
       - (vulkan-loader or libglvnd-egl)
