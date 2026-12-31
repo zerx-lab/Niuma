@@ -46,6 +46,40 @@ check:
     cargo clippy --workspace --all-targets -- -D warnings
     cd cloud && bunx tsc --noEmit -p .
 
+# 改过 assets/logo 里的 app-icon*.svg 后重新生成 assets/icon;需要 resvg 和 ImageMagick
+[macos]
+icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    mkdir -p assets/icon/png "$tmp/niuma.iconset"
+    render() { resvg -w "$2" -h "$2" "assets/logo/$1.svg" "$3"; }
+    # 透明底;小尺寸用对齐像素网格的版本,16 和 24 的倍数各一份
+    transparent() {
+        local src=app-icon
+        if (($1 <= 96 && $1 % 24 == 0)); then src=app-icon-24
+        elif (($1 <= 80)); then src=app-icon-16; fi
+        render $src "$1" "$2"
+    }
+    # macOS 26 起会给没有底板的图标加灰底,所以只有 macOS 带底板。
+    # 不放 32 px 及以下的图:实测放了也会被加灰底,不放则由系统缩小大图
+    for name in 32x32@2x:64 128x128:128 128x128@2x:256 256x256:256 256x256@2x:512 512x512:512 512x512@2x:1024; do
+        render app-icon-macos "${name#*:}" "$tmp/niuma.iconset/icon_${name%:*}.png"
+    done
+    iconutil -c icns "$tmp/niuma.iconset" -o assets/icon/niuma.icns
+    # Linux 的 hicolor 主题
+    for px in 16 32 48 64 128 256 512 1024; do
+        transparent $px assets/icon/png/niuma-$px.png
+    done
+    # Windows 在 100% 到 400% 缩放下用到的全部尺寸
+    ico=()
+    for px in 16 20 24 30 32 36 40 48 60 64 72 80 96 256; do
+        transparent $px "$tmp/$px.png"
+        ico+=("$tmp/$px.png")
+    done
+    magick "${ico[@]}" assets/icon/niuma.ico
+
 # 编译 release 版本
 build:
     cargo build --release

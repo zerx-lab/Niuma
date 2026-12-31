@@ -1576,7 +1576,14 @@ impl Sidebar {
         );
         ui!(retain doc, side =>
             <header class="side-head">
-                <strong class="app-name">{text::APP.get()}</strong>
+                <strong class="app-name">
+                    // `assets/logo/app-icon-24.svg`, in the colors of the theme.
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path class="mark-bar" d="M8 9L16 17V20.5L15 21L8 14Z"/>
+                        <path class="mark-horns" d="M1.3 2C2.2 5.1 3.9 6.5 6.2 6.8C8 7 9 8.2 9 10.2V21H5V12.6C5 11.2 4.4 10.3 3.3 9.5C1.2 8 .6 5.2 1.3 2ZM22.7 2C21.8 5.1 20.1 6.5 17.8 6.8C16 7 15 8.2 15 10.2V21H19V12.6C19 11.2 19.6 10.3 20.7 9.5C22.8 8 23.4 5.2 22.7 2Z"/>
+                    </svg>
+                    <span>{text::APP.get()}</span>
+                </strong>
                 <span id="rest" class="rest" ref={&mut rest}>
                     <span><i:moon/></span>
                     <span ref={&mut rest_text}/>

@@ -24,7 +24,29 @@
 
 .app-name {
 	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	font-weight: 600;
+
+	svg {
+		flex: none;
+		width: 20px;
+		height: 20px;
+	}
+
+	.mark-horns {
+		fill: light-dark(#2b62f0, #5b94ff);
+	}
+
+	.mark-bar {
+		fill: light-dark(#1fb4ea, #5fdcff);
+	}
+}
+
+/* Beside the rest state there is only room for the mark. */
+.side-head:has(.rest:not([hidden])) .app-name span {
+	display: none;
 }
 
 /* The traffic lights leave room for one of the two, and macOS has the name in

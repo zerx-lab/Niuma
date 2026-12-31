@@ -1,6 +1,11 @@
 <div align="center">
 
-# Niuma
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-dark.svg">
+    <img src="assets/logo/logo.svg" alt="Niuma" height="88">
+  </picture>
+</h1>
 
 **在你自己的机器上运行一支 AI 团队**
 

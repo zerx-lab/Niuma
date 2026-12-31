@@ -111,6 +111,10 @@ html.csd {
 
 /* The window is in the background. */
 html.inactive {
+	.app-name svg {
+		opacity: 0.5;
+	}
+
 	.app-name,
 	.page-title,
 	.csd-ctl .icon-btn:not(:hover) {

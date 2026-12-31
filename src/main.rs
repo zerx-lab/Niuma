@@ -285,6 +285,7 @@ fn window() -> WindowOptions {
 #[brayer::app(
     name = "niuma",
     id = "com.zerxlab.niuma",
+    icon = "../assets/icon/niuma",
     window = window,
     value_flags = ["--url"],
     extensions = [kit::chrome::Chrome, brayer::window::system::Integration],
