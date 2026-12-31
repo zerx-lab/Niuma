@@ -364,6 +364,7 @@ impl Frame {
 
     /// The height of a title bar whose middle is that of the bar's first row,
     /// which is where the traffic lights go.
+    #[cfg_attr(target_os = "android", allow(dead_code, reason = "no title bar"))]
     pub fn titlebar_height(&self, doc: &mut Document) -> f64 {
         let shell = self.0.shell.borrow();
         // On a phone the bar may have a second row, so the button is measured,

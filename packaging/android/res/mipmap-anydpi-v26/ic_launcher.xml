@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @drawable/logo is assets/icon/png/niuma-512.png, put there by packaging/android.ts. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/white" />
+    <foreground>
+        <inset android:drawable="@drawable/logo" android:inset="25%" />
+    </foreground>
+</adaptive-icon>

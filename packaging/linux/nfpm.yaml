@@ -1,0 +1,59 @@
+# The deb and rpm packages; packaging/linux.sh sets the variables and runs it
+# from the repository's root.
+name: niuma
+arch: ${NFPM_ARCH}
+version: ${VERSION}
+section: devel
+maintainer: zerx-lab <noreply@github.com>
+description: The desktop app for a team of AI agents.
+homepage: https://github.com/zerx-lab/Niuma
+license: AGPL-3.0-only
+
+contents:
+  - src: target/release/niuma
+    dst: /usr/bin/niuma
+    file_info:
+      mode: 0755
+  - src: packaging/linux/com.zerxlab.niuma.desktop
+    dst: /usr/share/applications/com.zerxlab.niuma.desktop
+  - src: assets/icon/png/niuma-16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/com.zerxlab.niuma.png
+  - src: assets/icon/png/niuma-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/com.zerxlab.niuma.png
+  - src: LICENSE
+    dst: /usr/share/doc/niuma/copyright
+  - src: THIRD-PARTY-NOTICES.md
+    dst: /usr/share/doc/niuma/THIRD-PARTY-NOTICES.md
+
+# Opened at run time, so no tool finds them in the binary. It draws with
+# Vulkan or OpenGL, whichever is there.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libvulkan1 | libegl1
+    recommends:
+      - mesa-vulkan-drivers
+      - libegl1
+      - fonts-noto-cjk
+  rpm:
+    depends:
+      - glibc >= 2.35
+      - libxkbcommon
+      - libxkbcommon-x11
+      - (vulkan-loader or libglvnd-egl)
+    recommends:
+      - mesa-vulkan-drivers
+      - google-noto-sans-cjk-fonts

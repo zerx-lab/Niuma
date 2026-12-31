@@ -84,6 +84,8 @@ just run         # 打开 app，在主机上会自动登录
 
 只想先看看界面？运行 `just run --demo`，用演示数据打开，不需要后端。
 
+app 也有现成的安装包，在 [Releases](https://github.com/zerx-lab/Niuma/releases) 下载：macOS（`.dmg`）、Linux（`.deb`、`.rpm`、`.tar.gz`）和 Android（arm64 的 `.apk`）。
+
 | 接下来 | 命令 |
 |---|---|
 | 接收 GitHub 事件 | `niumad project add 我的项目 --repo owner/repo`<br>`niumad webhook setup owner/repo` |
@@ -129,6 +131,14 @@ just e2e         # 真实的 Worker、niumad 和假 agent 跑一遍主要流程
 just shot        # 按 goldens/ 截图，浅色和深色各一套
 just check       # 格式、clippy、类型检查
 ```
+
+### 发布
+
+1. 改 `Cargo.toml` 里的 `version`，提交并推送。
+2. 推送同名 tag，例如 `git tag v0.1.0 && git push origin v0.1.0`。[Release workflow](.github/workflows/release.yml) 会构建全部安装包，放进一个草稿 Release。
+3. 检查草稿，然后发布。
+
+只想试打包，不发布：`gh workflow run release.yml`，安装包在这次运行的 artifacts 里。在本机打包用 `just dmg`、`just packages`（Linux）和 `just apk`。
 
 ## 致谢
 

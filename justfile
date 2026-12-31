@@ -88,3 +88,17 @@ build:
 [macos]
 bundle:
     cargo run --release -- bundle
+
+# 打包并签名 DMG(arm64 或 x64),输出到 target/dist;设了 APPLE_API_KEY_PATH 等变量才公证
+[macos]
+dmg *arch:
+    packaging/macos.sh {{ arch }}
+
+# 打包 deb、rpm 和 tar.gz,输出到 target/dist;需要 nfpm
+[linux]
+packages:
+    packaging/linux.sh
+
+# 打包 Android APK,输出到 target/dist;--run 装到已连接的设备并打开
+apk *args:
+    bun packaging/android.ts {{ args }}

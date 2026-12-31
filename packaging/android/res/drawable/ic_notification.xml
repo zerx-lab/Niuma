@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- assets/logo/mark-mono.svg: the status bar shows only its shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M5 9C9 20.5 15.5 26 24 27C31 27.8 35 33 35 41V86H20V50C20 44.5 17.5 41 13.5 38C5.5 32 2.5 21 5 9ZM91 9C87 20.5 80.5 26 72 27C65 27.8 61 33 61 41V86H76V50C76 44.5 78.5 41 82.5 38C90.5 32 93.5 21 91 9ZM38 47.24L58 67.24V78.76L38 58.76Z" />
+</vector>

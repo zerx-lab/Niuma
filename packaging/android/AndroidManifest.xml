@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The framework's activity running libniuma.so; packaging/android.ts fills
+     in the version. The activity keeps itself through rotation, resizing and
+     theme changes (configChanges), and its window shrinks above the software
+     keyboard (adjustResize). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.zerxlab.niuma"
+    android:versionCode="@VERSION_CODE@"
+    android:versionName="@VERSION@">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The session is in the app's files: a backup would copy it off the phone. -->
+    <application
+        android:label="Niuma"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity
+            android:name="so.stencil.platform.StencilActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="niuma" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Buttons of the app's own notifications. -->
+        <receiver
+            android:name="so.stencil.platform.NotificationReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

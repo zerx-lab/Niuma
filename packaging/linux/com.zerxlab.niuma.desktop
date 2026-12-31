@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Niuma
+GenericName=AI agent team
+GenericName[zh_CN]=AI 员工团队
+Exec=niuma
+Icon=com.zerxlab.niuma
+Terminal=false
+Categories=Development;
+StartupWMClass=com.zerxlab.niuma

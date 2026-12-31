@@ -1,0 +1,209 @@
+# Builds the app's installers:
+#
+#   Niuma-<version>-macos-{arm64,x64}.dmg             signed, notarized and stapled
+#   Niuma-<version>-linux-{x64,arm64}.{deb,rpm,tar.gz}
+#   Niuma-<version>-android-arm64.apk                 signed with the release key
+#
+# A tag v<version> also puts them in a draft GitHub release; <version> is the one
+# in Cargo.toml. Run by hand (`gh workflow run release.yml`), they are only the
+# run's artifacts.
+#
+# Secrets:
+#   MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD        Developer ID Application certificate and key
+#   APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID,
+#   APPLE_API_ISSUER_ID                               App Store Connect API key, for notarization
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["ci/release"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_NET_RETRY: "10"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Check version
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version in Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "::error::the tag is $GITHUB_REF_NAME, but Cargo.toml has version $version"
+            exit 1
+          }
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    # The oldest image: the packages need the glibc they were built on, or newer.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+            nfpm: nfpm_2.49.2_Linux_x86_64.tar.gz
+            sha256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+            nfpm: nfpm_2.49.2_Linux_arm64.tar.gz
+            sha256: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install nfpm
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/${{ matrix.nfpm }}"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/nfpm"
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP/nfpm" nfpm
+          echo "$RUNNER_TEMP/nfpm" >>"$GITHUB_PATH"
+      - name: Build packages
+        run: packaging/linux.sh
+      - name: Install the deb and draw a page
+        env:
+          STENCIL_FIXTURE_ROOT: ${{ github.workspace }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./target/dist/*.deb
+          ldd /usr/bin/niuma
+          desktop-file-validate /usr/share/applications/com.zerxlab.niuma.desktop
+          niuma shot main --out "$RUNNER_TEMP/shots"
+          ls -l "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    # Apple silicon builds both.
+    runs-on: macos-26
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.arch }}
+      - name: Import signing certificate
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+        run: |
+          : "${MACOS_CERT_P12_BASE64:?the secret is not set}" "${APPLE_API_KEY_P8_BASE64:?the secret is not set}"
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode >"$RUNNER_TEMP/cert.p12"
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode >"$RUNNER_TEMP/notary.p8"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          # codesign finds the identity through the search list.
+          security list-keychains -d user -s "$keychain" login.keychain-db
+      - name: Build, sign and notarize the DMG
+        env:
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notary.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: packaging/macos.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+  android:
+    name: Android (arm64)
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Write the signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?the secret is not set}"
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$RUNNER_TEMP/release.jks"
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bun packaging/android.ts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-arm64
+          path: target/dist/*
+          if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  publish:
+    name: Draft release
+    needs: [version, linux, macos, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -- * >SHA256SUMS
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "Niuma ${GITHUB_REF_NAME#v}" "${prerelease[@]}" ./*
