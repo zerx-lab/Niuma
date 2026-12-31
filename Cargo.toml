@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/niuma-core", "crates/niuma-hub", "crates/niuma-acp", "crates/niumad"]
+members = ["crates/niuma-core", "crates/niuma-hub", "crates/niuma-acp", "crates/niuma-github", "crates/niumad"]
 resolver = "3"
 
 [workspace.package]
@@ -11,6 +11,7 @@ license = "AGPL-3.0-only"
 niuma-core = { path = "crates/niuma-core" }
 niuma-hub = { path = "crates/niuma-hub" }
 niuma-acp = { path = "crates/niuma-acp" }
+niuma-github = { path = "crates/niuma-github" }
 
 anyhow = "1"
 jiff = { version = "1", features = ["serde"] }

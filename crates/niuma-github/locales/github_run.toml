@@ -1,0 +1,217 @@
+# GitHub blocks: Actions run pages.
+
+[github_run.attempt]
+en = "Attempt {number}"
+zh-Hans = "第 {number} 次尝试"
+
+[github_run.via_pull]
+en = "Triggered via pull request"
+zh-Hans = "通过拉取请求触发"
+
+[github_run.via_push]
+en = "Triggered via push"
+zh-Hans = "通过推送触发"
+
+[github_run.via_schedule]
+en = "Scheduled"
+zh-Hans = "定时触发"
+
+[github_run.via_manual]
+en = "Run manually"
+zh-Hans = "手动运行"
+
+[github_run.via]
+en = "Triggered via {event}"
+zh-Hans = "通过 {event} 触发"
+
+[github_run.queued]
+en = "Queued"
+zh-Hans = "排队中"
+
+[github_run.took.success]
+en = "Succeeded in {took}"
+zh-Hans = "在 {took} 内成功"
+
+[github_run.took.failure]
+en = "Failed in {took}"
+zh-Hans = "在 {took} 后失败"
+
+[github_run.took.cancelled]
+en = "Cancelled after {took}"
+zh-Hans = "在 {took} 后取消"
+
+[github_run.took.pending]
+en = "Running for {took}"
+zh-Hans = "已运行 {took}"
+
+[github_run.took.neutral]
+en = "Finished in {took}"
+zh-Hans = "用时 {took} 完成"
+
+[github_run.took.skipped]
+en = "Skipped"
+zh-Hans = "已跳过"
+
+[github_run.took.action_required]
+en = "Waiting for approval"
+zh-Hans = "等待批准"
+
+[github_run.summary]
+en = "Summary"
+zh-Hans = "摘要"
+
+[github_run.jobs]
+en = "Jobs"
+zh-Hans = "作业"
+
+[github_run.workflow_file]
+en = "Workflow file"
+zh-Hans = "工作流文件"
+
+[github_run.rerun]
+en = "Re-run jobs"
+zh-Hans = "重新运行作业"
+
+[github_run.rerunning]
+en = "Re-running…"
+zh-Hans = "正在重新运行…"
+
+[github_run.rerun_all]
+en = "Re-run all jobs"
+zh-Hans = "重新运行所有作业"
+
+[github_run.rerun_failed]
+en = "Re-run failed jobs"
+zh-Hans = "重新运行失败的作业"
+
+[github_run.rerun_job]
+en = "Re-run this job"
+zh-Hans = "重新运行此作业"
+
+[github_run.cancel]
+en = "Cancel run"
+zh-Hans = "取消运行"
+
+[github_run.cancelling]
+en = "Cancelling…"
+zh-Hans = "正在取消…"
+
+[github_run.annotations]
+en = "Annotations"
+zh-Hans = "注释"
+
+[github_run.errors]
+en = "{count, plural, one {{count} error} other {{count} errors}}"
+zh-Hans = "{count, plural, other {{count} 个错误}}"
+
+[github_run.warnings]
+en = "{count, plural, one {{count} warning} other {{count} warnings}}"
+zh-Hans = "{count, plural, other {{count} 个警告}}"
+
+[github_run.notices]
+en = "{count, plural, one {{count} notice} other {{count} notices}}"
+zh-Hans = "{count, plural, other {{count} 个提示}}"
+
+[github_run.level.failure]
+en = "Error"
+zh-Hans = "错误"
+
+[github_run.level.warning]
+en = "Warning"
+zh-Hans = "警告"
+
+[github_run.level.notice]
+en = "Notice"
+zh-Hans = "提示"
+
+[github_run.artifacts]
+en = "Artifacts"
+zh-Hans = "构建产物"
+
+[github_run.artifacts_sub]
+en = "Produced during runtime"
+zh-Hans = "运行期间生成"
+
+[github_run.name]
+en = "Name"
+zh-Hans = "名称"
+
+[github_run.size]
+en = "Size"
+zh-Hans = "大小"
+
+[github_run.expired]
+en = "Expired"
+zh-Hans = "已过期"
+
+[github_run.show_times]
+en = "Show timestamps"
+zh-Hans = "显示时间戳"
+
+[github_run.hide_times]
+en = "Hide timestamps"
+zh-Hans = "隐藏时间戳"
+
+[github_run.find]
+en = "Find in log"
+zh-Hans = "在日志中查找"
+
+[github_run.find_in_log]
+en = "Find in log"
+zh-Hans = "在日志中查找"
+
+[github_run.find_prev]
+en = "Previous match"
+zh-Hans = "上一个匹配项"
+
+[github_run.find_next]
+en = "Next match"
+zh-Hans = "下一个匹配项"
+
+[github_run.find_none]
+en = "No matches"
+zh-Hans = "无匹配项"
+
+[github_run.find_count]
+en = "{at} of {count}"
+zh-Hans = "第 {at} 个,共 {count} 个"
+
+[github_run.waiting_runner]
+en = "Waiting for a runner"
+zh-Hans = "正在等待运行器"
+
+[github_run.logs_later]
+en = "Logs appear when the job finishes"
+zh-Hans = "作业完成后将显示日志"
+
+[github_run.no_output]
+en = "This step wrote nothing to the log"
+zh-Hans = "此步骤没有写入任何日志"
+
+[github_run.reading_log]
+en = "Reading the log"
+zh-Hans = "正在读取日志"
+
+[github_run.log_failed]
+en = "The log could not be read"
+zh-Hans = "无法读取日志"
+
+[github_run.retry]
+en = "Try again"
+zh-Hans = "重试"
+
+[github_run.log.error]
+en = "Error:"
+zh-Hans = "错误:"
+
+[github_run.log.warning]
+en = "Warning:"
+zh-Hans = "警告:"
+
+[github_run.log.notice]
+en = "Notice:"
+zh-Hans = "提示:"
+
+[github_run.log.debug]
+en = "Debug:"
+zh-Hans = "调试:"

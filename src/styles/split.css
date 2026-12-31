@@ -1,0 +1,136 @@
+/* GitHub beside the page. */
+
+.split {
+	position: relative;
+	flex: 0 1 var(--github-w);
+	min-width: 360px;
+	margin-left: 8px;
+	app-region: no-drag;
+
+	/* in the gap between the panels */
+	> .grip {
+		top: 12px;
+		left: -8px;
+		bottom: 12px;
+	}
+}
+
+.split-frame {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	overflow: hidden;
+	background: var(--bg-3);
+	border: 1px solid var(--l1);
+	border-radius: var(--r-card);
+}
+
+.split-bar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	height: 44px;
+	padding: 0 8px 0 14px;
+	border-bottom: 1px solid var(--l1);
+	app-region: drag;
+
+	button {
+		app-region: no-drag;
+	}
+}
+
+.split-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.app.github-hidden .split,
+.app.signed-out .split {
+	display: none;
+}
+
+.app.github-closing .split {
+	opacity: 0.4;
+}
+
+/* all the room is GitHub's */
+.app.github-expanded {
+	.panel {
+		display: none;
+	}
+
+	.split {
+		flex: 1;
+		margin-left: 0;
+
+		> .grip {
+			display: none;
+		}
+	}
+
+	.split-bar {
+		padding-left: calc(14px + var(--lights));
+	}
+}
+
+/* the window's own buttons are at the end of whatever is at the right */
+html.csd {
+	.split-bar {
+		padding-right: 104px;
+	}
+
+	.app:not(.github-hidden) .bar {
+		padding-right: 8px;
+	}
+}
+
+/* no room for two: GitHub lies over the page until it is closed */
+@media (max-width: 1039px) {
+	.split {
+		position: absolute;
+		inset: 8px 8px 8px 0;
+		z-index: 8;
+		min-width: 0;
+		margin-left: 0;
+
+		> .grip {
+			display: none;
+		}
+	}
+
+	.app.side-hidden .split {
+		left: 8px;
+	}
+
+	.split-bar {
+		padding-left: calc(14px + var(--lights));
+	}
+
+	#github-expand {
+		display: none;
+	}
+}
+
+@media (max-width: 759px) {
+	.split,
+	.app.side-hidden .split {
+		inset: 0;
+	}
+
+	.split-frame {
+		border: 0;
+		border-radius: 0;
+	}
+}

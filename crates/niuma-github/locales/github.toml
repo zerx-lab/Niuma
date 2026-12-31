@@ -1,0 +1,261 @@
+# GitHub blocks: pull requests, issues and Actions runs.
+
+[github.state.open]
+en = "Open"
+zh-Hans = "打开"
+
+[github.state.draft]
+en = "Draft"
+zh-Hans = "草稿"
+
+[github.state.merged]
+en = "Merged"
+zh-Hans = "已合并"
+
+[github.state.closed]
+en = "Closed"
+zh-Hans = "已关闭"
+
+[github.state.not_planned]
+en = "Not planned"
+zh-Hans = "不计划处理"
+
+[github.outcome.success]
+en = "Succeeded"
+zh-Hans = "成功"
+
+[github.outcome.failure]
+en = "Failed"
+zh-Hans = "失败"
+
+[github.outcome.pending]
+en = "In progress"
+zh-Hans = "进行中"
+
+[github.outcome.cancelled]
+en = "Cancelled"
+zh-Hans = "已取消"
+
+[github.outcome.skipped]
+en = "Skipped"
+zh-Hans = "已跳过"
+
+[github.outcome.neutral]
+en = "Neutral"
+zh-Hans = "中性"
+
+[github.outcome.action_required]
+en = "Waiting for approval"
+zh-Hans = "等待批准"
+
+[github.section.pulls]
+en = "Pull requests"
+zh-Hans = "拉取请求"
+
+[github.section.issues]
+en = "Issues"
+zh-Hans = "议题"
+
+[github.section.runs]
+en = "Actions"
+zh-Hans = "操作"
+
+[github.section.commit]
+en = "Commit"
+zh-Hans = "提交"
+
+[github.head.back]
+en = "Back"
+zh-Hans = "后退"
+
+[github.head.forward]
+en = "Forward"
+zh-Hans = "前进"
+
+[github.head.reload]
+en = "Reload"
+zh-Hans = "重新加载"
+
+[github.head.open_on_github]
+en = "Open on GitHub"
+zh-Hans = "在 GitHub 上打开"
+
+[github.head.where]
+en = "Page"
+zh-Hans = "页面"
+
+[github.head.switch]
+en = "Pull requests, issues or Actions"
+zh-Hans = "拉取请求、议题或 Actions"
+
+[github.head.run]
+en = "Run"
+zh-Hans = "运行"
+
+[github.head.run_number]
+en = "Run {number}"
+zh-Hans = "运行 {number}"
+
+[github.note.no_gh]
+en = "Install the GitHub CLI"
+zh-Hans = "安装 GitHub CLI"
+
+[github.note.no_gh_sub]
+en = "GitHub pages open here through `gh`. Install it, then sign in with `gh auth login`."
+zh-Hans = "GitHub 页面通过 `gh` 在此处打开。请先安装它，然后使用 `gh auth login` 登录。"
+
+[github.note.signed_out]
+en = "Sign in to GitHub"
+zh-Hans = "登录 GitHub"
+
+[github.note.signed_out_sub]
+en = "`gh` is signed out of github.com."
+zh-Hans = "`gh` 已退出 github.com 的登录。"
+
+[github.note.sign_in]
+en = "Sign in…"
+zh-Hans = "登录…"
+
+[github.note.unavailable]
+en = "GitHub opens in desktop windows"
+zh-Hans = "GitHub 在桌面窗口中打开"
+
+[github.note.unavailable_sub]
+en = "This window asks GitHub nothing. Open the page on GitHub instead."
+zh-Hans = "此窗口不会向 GitHub 请求任何内容。请改为在 GitHub 上打开该页面。"
+
+[github.note.failed]
+en = "GitHub did not answer"
+zh-Hans = "GitHub 没有响应"
+
+[github.note.failed_sub]
+en = "This is what `gh` said."
+zh-Hans = "这是 `gh` 返回的信息。"
+
+[github.note.retry]
+en = "Try again"
+zh-Hans = "重试"
+
+[github.no_repo]
+en = "No GitHub repository here"
+zh-Hans = "此处没有 GitHub 仓库"
+
+[github.no_repo_sub]
+en = "The focused pane's folder has no github.com remote."
+zh-Hans = "当前聚焦窗格的文件夹没有 github.com 远程仓库。"
+
+[github.cannot_find_repo]
+en = "Cannot find the pane's GitHub repository"
+zh-Hans = "找不到该窗格的 GitHub 仓库"
+
+[github.open_its_lists_here]
+en = "open its GitHub lists here"
+zh-Hans = "在此打开它的 GitHub 列表"
+
+[github.act.commented]
+en = "Commented on #{number}"
+zh-Hans = "已评论 #{number}"
+
+[github.act.approved]
+en = "Approved #{number}"
+zh-Hans = "已批准 #{number}"
+
+[github.act.requested_changes]
+en = "Requested changes on #{number}"
+zh-Hans = "已对 #{number} 请求更改"
+
+[github.act.reviewed]
+en = "Reviewed #{number}"
+zh-Hans = "已审查 #{number}"
+
+[github.act.auto_merge]
+en = "#{number} will merge once it can"
+zh-Hans = "#{number} 将在满足条件后合并"
+
+[github.act.squashed]
+en = "Squashed and merged #{number}"
+zh-Hans = "已压缩合并 #{number}"
+
+[github.act.rebased]
+en = "Rebased and merged #{number}"
+zh-Hans = "已变基合并 #{number}"
+
+[github.act.merged]
+en = "Merged #{number}"
+zh-Hans = "已合并 #{number}"
+
+[github.act.auto_merge_off]
+en = "Auto-merge is off for #{number}"
+zh-Hans = "已关闭 #{number} 的自动合并"
+
+[github.act.reopened]
+en = "Reopened #{number}"
+zh-Hans = "已重新打开 #{number}"
+
+[github.act.closed]
+en = "Closed #{number}"
+zh-Hans = "已关闭 #{number}"
+
+[github.act.drafted]
+en = "Converted #{number} to a draft"
+zh-Hans = "已将 #{number} 转为草稿"
+
+[github.act.ready]
+en = "#{number} is ready for review"
+zh-Hans = "#{number} 已可供审查"
+
+[github.act.edited]
+en = "Updated #{number}"
+zh-Hans = "已更新 #{number}"
+
+[github.act.rerun]
+en = "Started the run again"
+zh-Hans = "已重新开始运行"
+
+[github.act.cancelled]
+en = "Cancelled the run"
+zh-Hans = "已取消运行"
+
+[github.act.cannot_comment]
+en = "Couldn't comment on #{number}"
+zh-Hans = "无法评论 #{number}"
+
+[github.act.cannot_merge]
+en = "Couldn't merge #{number}"
+zh-Hans = "无法合并 #{number}"
+
+[github.act.cannot_run]
+en = "Couldn't change the run"
+zh-Hans = "无法更改运行"
+
+[github.act.cannot_change]
+en = "Couldn't change #{number}"
+zh-Hans = "无法更改 #{number}"
+
+[github.more.edit_title]
+en = "Edit title"
+zh-Hans = "编辑标题"
+
+[github.more.save_title]
+en = "Save title"
+zh-Hans = "保存标题"
+
+[github.more.title]
+en = "Title"
+zh-Hans = "标题"
+
+[github.more.more]
+en = "More actions"
+zh-Hans = "更多操作"
+
+[github.more.convert_to_draft]
+en = "Convert to draft"
+zh-Hans = "转为草稿"
+
+[github.more.check_out]
+en = "Check out in a new tab"
+zh-Hans = "在新标签页中检出"
+
+[github.more.copy_link]
+en = "Copy link"
+zh-Hans = "复制链接"

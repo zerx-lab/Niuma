@@ -1,0 +1,85 @@
+# Strings Tern keeps in its other catalogs that these views use too.
+
+[core.menus.copy]
+en = "Copy"
+zh-Hans = "复制"
+
+[core.menus.copy_link]
+en = "Copy link"
+zh-Hans = "复制链接"
+
+[core.menus.open_link]
+en = "Open link"
+zh-Hans = "打开链接"
+
+[core.menus.open_link_in_browser]
+en = "Open link in browser"
+zh-Hans = "在浏览器中打开链接"
+
+[git.diff_head.wrap_long_lines]
+en = "Wrap long lines"
+zh-Hans = "长行自动换行"
+
+[git.diff_body.expand_down_step_lines]
+en = "Expand down {step} lines"
+zh-Hans = "向下展开 {step} 行"
+
+[git.diff_body.expand_up_step_lines]
+en = "Expand up {step} lines"
+zh-Hans = "向上展开 {step} 行"
+
+[git.diff_body.expand_all_len_lines]
+en = "Expand all {len} lines"
+zh-Hans = "展开全部 {len} 行"
+
+[git.diff_body.expand_count]
+en = "Expand {count, plural, one {{count} line} other {{count} lines}}"
+zh-Hans = "展开 {count, plural, other {{count} 行}}"
+
+[git.diff_body.count_plural_one_unchanged_line_other]
+en = "{count, plural, one {{count} unchanged line} other {{count} unchanged lines}}"
+zh-Hans = "{count, plural, other {{count} 行未更改}}"
+
+[git.diff_body.lines_new_value]
+en = "Lines {new}–{value}"
+zh-Hans = "第 {new}–{value} 行"
+
+[git.diff_body.old_lines_old_value_new_lines]
+en = "Old lines {old}–{value} · new lines {new}–{value4}"
+zh-Hans = "旧版第 {old}–{value} 行 · 新版第 {new}–{value4} 行"
+
+[git.diff_body.couldn_t_load_this_file]
+en = "Couldn’t load this file"
+zh-Hans = "无法加载此文件"
+
+[git.diff_sheets.whole_file]
+en = "Whole file"
+zh-Hans = "整个文件"
+
+[cli.reviews.line]
+en = "Line {end}"
+zh-Hans = "第 {end} 行"
+
+[cli.reviews.lines]
+en = "Lines {start}–{end}"
+zh-Hans = "第 {start}–{end} 行"
+
+[file_size.bytes]
+en = "{value} B"
+zh-Hans = "{value} B"
+
+[file_size.kilobytes]
+en = "{value} KB"
+zh-Hans = "{value} KB"
+
+[file_size.megabytes]
+en = "{value} MB"
+zh-Hans = "{value} MB"
+
+[file_size.gigabytes]
+en = "{value} GB"
+zh-Hans = "{value} GB"
+
+[file_size.terabytes]
+en = "{value} TB"
+zh-Hans = "{value} TB"

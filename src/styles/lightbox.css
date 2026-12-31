@@ -1,0 +1,116 @@
+/* A picture over the whole window, always on a dark ground. */
+
+.lb-layer.modal {
+	background: transparent;
+}
+
+.lb-host {
+	top: 0 !important;
+	left: 0 !important;
+	width: 100%;
+	height: 100%;
+	max-width: none !important;
+	max-height: none !important;
+	padding: 0;
+	overflow: hidden;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+.lb {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	outline: none;
+	color: var(--t1);
+	background: rgb(0 0 0 / 92%);
+	app-region: no-drag;
+	animation: lb-in 0.16s ease-out;
+}
+
+@keyframes lb-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.lb-bar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 48px;
+	/* clear of the window's own buttons, at whichever end they are */
+	padding: 0 12px 0 max(16px, var(--tl-inset, 0px));
+
+	html.csd & {
+		padding-right: 116px;
+	}
+}
+
+.lb-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lb-level {
+	flex: none;
+	min-width: 72px;
+	height: 28px;
+	color: var(--t2);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	border-radius: var(--r-ctl);
+
+	&:hover {
+		color: var(--t1);
+		background: var(--fill-2);
+	}
+}
+
+.lb-frame {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	margin: 0 24px 24px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	touch-action: none;
+
+	&.zoomed {
+		cursor: grab;
+
+		&:active {
+			cursor: grabbing;
+		}
+	}
+}
+
+.lb-picture {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	background-size: contain;
+
+	.zoomed > & {
+		position: absolute;
+	}
+}
+
+@media (max-width: 759px) {
+	.lb-frame {
+		margin: 0 0 16px;
+	}
+}

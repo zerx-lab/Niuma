@@ -1,0 +1,577 @@
+# GitHub blocks: pull request and issue pages.
+
+[github_pull.commented]
+en = "commented"
+zh-Hans = "评论了"
+
+[github_pull.compose.approve]
+en = "Approve"
+zh-Hans = "批准"
+
+[github_pull.compose.close_completed]
+en = "Close as completed"
+zh-Hans = "关闭为已完成"
+
+[github_pull.compose.close_issue]
+en = "Close issue"
+zh-Hans = "关闭议题"
+
+[github_pull.compose.close_not_planned]
+en = "Close as not planned"
+zh-Hans = "关闭为不计划处理"
+
+[github_pull.compose.close_options]
+en = "Close options"
+zh-Hans = "关闭选项"
+
+[github_pull.compose.close_pull]
+en = "Close pull request"
+zh-Hans = "关闭拉取请求"
+
+[github_pull.compose.close_with_comment]
+en = "Close with comment"
+zh-Hans = "评论并关闭"
+
+[github_pull.compose.comment]
+en = "Comment"
+zh-Hans = "注释"
+
+[github_pull.compose.label]
+en = "Comment"
+zh-Hans = "注释"
+
+[github_pull.compose.placeholder]
+en = "Leave a comment"
+zh-Hans = "发表评论"
+
+[github_pull.compose.reopen_issue]
+en = "Reopen issue"
+zh-Hans = "重新打开议题"
+
+[github_pull.compose.reopen_pull]
+en = "Reopen pull request"
+zh-Hans = "重新打开拉取请求"
+
+[github_pull.compose.request_changes]
+en = "Request changes"
+zh-Hans = "请求更改"
+
+[github_pull.compose.request_changes_needs_text]
+en = "Say what needs to change first"
+zh-Hans = "请先说明需要更改的内容"
+
+[github_pull.edited]
+en = "edited"
+zh-Hans = "已编辑"
+
+[github_pull.ev.added]
+en = "added"
+zh-Hans = "已添加"
+
+[github_pull.ev.added_commits]
+en = "{count, plural, one {added {count} commit} other {added {count} commits}}"
+zh-Hans = "{count, plural, other {添加了 {count} 个提交}}"
+
+[github_pull.ev.and_removed]
+en = "and removed"
+zh-Hans = "并移除了"
+
+[github_pull.ev.assigned]
+en = "assigned"
+zh-Hans = "分配了"
+
+[github_pull.ev.auto_merge_off]
+en = "disabled auto-merge"
+zh-Hans = "禁用了自动合并"
+
+[github_pull.ev.auto_merge_on]
+en = "enabled auto-merge"
+zh-Hans = "启用了自动合并"
+
+[github_pull.ev.base_changed]
+en = "changed the base branch"
+zh-Hans = "更改了基础分支"
+
+[github_pull.ev.branch_to]
+en = "branch to"
+zh-Hans = "分支到提交"
+
+[github_pull.ev.closed]
+en = "closed this"
+zh-Hans = "关闭了此项"
+
+[github_pull.ev.closed_completed]
+en = "closed this as completed"
+zh-Hans = "将此项关闭为已完成"
+
+[github_pull.ev.closed_not_planned]
+en = "closed this as not planned"
+zh-Hans = "将此项关闭为不计划处理"
+
+[github_pull.ev.connected]
+en = "linked a pull request that will close this"
+zh-Hans = "关联了一个将关闭此项的拉取请求"
+
+[github_pull.ev.deleted_branch]
+en = "deleted the branch"
+zh-Hans = "删除了分支"
+
+[github_pull.ev.demilestoned]
+en = "removed this from the milestone"
+zh-Hans = "将此项从里程碑中移除"
+
+[github_pull.ev.disconnected]
+en = "removed a linked pull request"
+zh-Hans = "移除了一个关联的拉取请求"
+
+[github_pull.ev.dismissed_review]
+en = "dismissed a review"
+zh-Hans = "驳回了一项审查"
+
+[github_pull.ev.drafted]
+en = "marked this pull request as draft"
+zh-Hans = "将此拉取请求标记为草稿"
+
+[github_pull.ev.duplicate]
+en = "marked this as a duplicate"
+zh-Hans = "将此项标记为重复"
+
+[github_pull.ev.force_pushed]
+en = "force-pushed the"
+zh-Hans = "强制推送了"
+
+[github_pull.ev.into]
+en = "into"
+zh-Hans = "到"
+
+[github_pull.ev.locked]
+en = "locked the conversation"
+zh-Hans = "锁定了对话"
+
+[github_pull.ev.locked_as]
+en = "locked the conversation as {reason}"
+zh-Hans = "将对话锁定,原因:{reason}"
+
+[github_pull.ev.mentioned_in]
+en = "mentioned this in"
+zh-Hans = "在以下位置提及了此内容"
+
+[github_pull.ev.merged]
+en = "merged commit"
+zh-Hans = "合并了提交"
+
+[github_pull.ev.milestoned]
+en = "added this to the milestone"
+zh-Hans = "将此项添加到里程碑"
+
+[github_pull.ev.pinned]
+en = "pinned this"
+zh-Hans = "置顶了此项"
+
+[github_pull.ev.ready]
+en = "marked this pull request as ready for review"
+zh-Hans = "将此拉取请求标记为可供审查"
+
+[github_pull.ev.referenced]
+en = "added a commit that referenced this"
+zh-Hans = "添加了一个引用此项的提交"
+
+[github_pull.ev.removed]
+en = "removed"
+zh-Hans = "移除了"
+
+[github_pull.ev.removed_review_request]
+en = "removed the review request for"
+zh-Hans = "撤销了对以下人员的审查请求"
+
+[github_pull.ev.renamed]
+en = "changed the title"
+zh-Hans = "更改了标题"
+
+[github_pull.ev.reopened]
+en = "reopened this"
+zh-Hans = "重新打开了此项"
+
+[github_pull.ev.requested_review]
+en = "requested a review from"
+zh-Hans = "请求审查:"
+
+[github_pull.ev.restored_branch]
+en = "restored the branch"
+zh-Hans = "恢复了分支"
+
+[github_pull.ev.self_assigned]
+en = "self-assigned this"
+zh-Hans = "将此项分配给了自己"
+
+[github_pull.ev.self_unassigned]
+en = "removed their assignment"
+zh-Hans = "移除了自己的分配"
+
+[github_pull.ev.unassigned]
+en = "unassigned"
+zh-Hans = "取消分配"
+
+[github_pull.ev.unlocked]
+en = "unlocked the conversation"
+zh-Hans = "解锁了对话"
+
+[github_pull.ev.unpinned]
+en = "unpinned this"
+zh-Hans = "取消置顶了此项"
+
+[github_pull.merge.about]
+en = "Merging"
+zh-Hans = "合并"
+
+[github_pull.merge.approved]
+en = "Changes approved"
+zh-Hans = "更改已获批准"
+
+[github_pull.merge.auto_on]
+en = "Auto-merge ({how}) enabled by {who}"
+zh-Hans = "{who} 已启用自动合并({how})"
+
+[github_pull.merge.behind]
+en = "This branch is out of date with the base branch"
+zh-Hans = "此分支已落后于基础分支"
+
+[github_pull.merge.behind_sub]
+en = "Merge the latest changes from the base branch into it."
+zh-Hans = "将基础分支的最新更改合并到此分支。"
+
+[github_pull.merge.blocked]
+en = "Merging is blocked"
+zh-Hans = "合并已被阻止"
+
+[github_pull.merge.blocked_sub]
+en = "The base branch's rules aren't met yet."
+zh-Hans = "尚未满足基础分支的规则。"
+
+[github_pull.merge.changes_requested]
+en = "Changes requested"
+zh-Hans = "请求更改"
+
+[github_pull.merge.checking]
+en = "Checking whether it can merge…"
+zh-Hans = "正在检查是否可以合并…"
+
+[github_pull.merge.checks_failing]
+en = "{count, plural, one {{count} failing check} other {{count} failing checks}}"
+zh-Hans = "{count, plural, other {{count} 项检查失败}}"
+
+[github_pull.merge.checks_passed]
+en = "All checks have passed"
+zh-Hans = "所有检查均已通过"
+
+[github_pull.merge.checks_pending]
+en = "Some checks haven't completed yet"
+zh-Hans = "部分检查尚未完成"
+
+[github_pull.merge.clean]
+en = "No conflicts with the base branch"
+zh-Hans = "与基础分支没有冲突"
+
+[github_pull.merge.clean_sub]
+en = "Merging can be performed automatically."
+zh-Hans = "可以自动执行合并。"
+
+[github_pull.merge.closed]
+en = "Closed {when}"
+zh-Hans = "{when}关闭"
+
+[github_pull.merge.conflicts]
+en = "This branch has conflicts that must be resolved"
+zh-Hans = "此分支存在必须解决的冲突"
+
+[github_pull.merge.conflicts_sub]
+en = "Resolve them on GitHub or in a checkout, then push."
+zh-Hans = "请在 GitHub 上或在本地检出中解决冲突,然后推送。"
+
+[github_pull.merge.delete_branch]
+en = "Delete branch after merge"
+zh-Hans = "合并后删除分支"
+
+[github_pull.merge.deletes_branch]
+en = "The branch is deleted after merging"
+zh-Hans = "合并后将删除该分支"
+
+[github_pull.merge.disable_auto]
+en = "Disable"
+zh-Hans = "禁用"
+
+[github_pull.merge.draft]
+en = "This pull request is still a draft"
+zh-Hans = "此拉取请求仍是草稿"
+
+[github_pull.merge.draft_sub]
+en = "Mark it ready for review to merge it."
+zh-Hans = "将其标记为可供审查后才能合并。"
+
+[github_pull.merge.enable_auto]
+en = "Enable auto-merge"
+zh-Hans = "启用自动合并"
+
+[github_pull.merge.how_merge]
+en = "merge"
+zh-Hans = "合并"
+
+[github_pull.merge.how_rebase]
+en = "rebase"
+zh-Hans = "变基"
+
+[github_pull.merge.how_squash]
+en = "squash"
+zh-Hans = "压缩合并"
+
+[github_pull.merge.merge]
+en = "Create a merge commit"
+zh-Hans = "创建合并提交"
+
+[github_pull.merge.merged_by]
+en = "Merged by {who} {when}"
+zh-Hans = "{who} 于{when}合并"
+
+[github_pull.merge.n_approvals]
+en = "{count, plural, one {{count} approving review} other {{count} approving reviews}}"
+zh-Hans = "{count, plural, other {{count} 个批准审查}}"
+
+[github_pull.merge.n_failing]
+en = "{count} failing"
+zh-Hans = "{count} 项失败"
+
+[github_pull.merge.n_pending]
+en = "{count} pending"
+zh-Hans = "{count} 项待处理"
+
+[github_pull.merge.n_skipped]
+en = "{count} skipped"
+zh-Hans = "{count} 项已跳过"
+
+[github_pull.merge.n_successful]
+en = "{count} successful"
+zh-Hans = "{count} 项成功"
+
+[github_pull.merge.no_reviews]
+en = "No reviews yet"
+zh-Hans = "暂无评审"
+
+[github_pull.merge.no_write]
+en = "Only people with write access can merge this pull request."
+zh-Hans = "只有具有写入权限的人才能合并此拉取请求。"
+
+[github_pull.merge.options]
+en = "Merge options"
+zh-Hans = "合并选项"
+
+[github_pull.merge.ready]
+en = "Ready for review"
+zh-Hans = "标记为可评审"
+
+[github_pull.merge.rebase]
+en = "Rebase and merge"
+zh-Hans = "变基并合并"
+
+[github_pull.merge.requested_by]
+en = "Requested by {who}"
+zh-Hans = "由 {who} 请求"
+
+[github_pull.merge.review_required]
+en = "Review required"
+zh-Hans = "需要审查"
+
+[github_pull.merge.review_required_sub]
+en = "At least one approving review is needed to merge."
+zh-Hans = "合并至少需要一个批准的评审。"
+
+[github_pull.merge.squash]
+en = "Squash and merge"
+zh-Hans = "压缩并合并"
+
+[github_pull.merge.unstable_sub]
+en = "Some checks failed, but merging is allowed."
+zh-Hans = "部分检查失败,但仍允许合并。"
+
+[github_pull.merge.waiting_on]
+en = "Waiting on {who}"
+zh-Hans = "等待 {who}"
+
+[github_pull.meta.closed]
+en = "closed this issue {when}"
+zh-Hans = "{when}关闭了此议题"
+
+[github_pull.meta.comments]
+en = "{count, plural, one {{count} comment} other {{count} comments}}"
+zh-Hans = "{count, plural, other {{count} 条评论}}"
+
+[github_pull.meta.from]
+en = "from"
+zh-Hans = "从"
+
+[github_pull.meta.merged]
+en = "{count, plural, one {merged {count} commit into} other {merged {count} commits into}}"
+zh-Hans = "{count, plural, other {已将 {count} 个提交合并到}}"
+
+[github_pull.meta.opened]
+en = "opened this issue {when}"
+zh-Hans = "于 {when} 打开了此议题"
+
+[github_pull.meta.wants_to_merge]
+en = "{count, plural, one {wants to merge {count} commit into} other {wants to merge {count} commits into}}"
+zh-Hans = "{count, plural, other {希望将 {count} 个提交合并到}}"
+
+[github_pull.no_description]
+en = "No description provided."
+zh-Hans = "未提供描述。"
+
+[github_pull.outdated]
+en = "Outdated"
+zh-Hans = "已过时"
+
+[github_pull.rail.about]
+en = "Details"
+zh-Hans = "详情"
+
+[github_pull.rail.approved]
+en = "Approved"
+zh-Hans = "已批准"
+
+[github_pull.rail.assignees]
+en = "Assignees"
+zh-Hans = "负责人"
+
+[github_pull.rail.changes_requested]
+en = "Requested changes"
+zh-Hans = "请求更改"
+
+[github_pull.rail.commented]
+en = "Commented"
+zh-Hans = "已评论"
+
+[github_pull.rail.development]
+en = "Development"
+zh-Hans = "开发"
+
+[github_pull.rail.dismissed]
+en = "Review dismissed"
+zh-Hans = "评审已驳回"
+
+[github_pull.rail.due]
+en = "Due {date}"
+zh-Hans = "截止于 {date}"
+
+[github_pull.rail.edit]
+en = "Edit {section}"
+zh-Hans = "编辑{section}"
+
+[github_pull.rail.labels]
+en = "Labels"
+zh-Hans = "标签"
+
+[github_pull.rail.milestone]
+en = "Milestone"
+zh-Hans = "里程碑"
+
+[github_pull.rail.no_issues]
+en = "No linked issues"
+zh-Hans = "没有关联的议题"
+
+[github_pull.rail.no_labels]
+en = "None yet"
+zh-Hans = "暂无"
+
+[github_pull.rail.no_milestone]
+en = "No milestone"
+zh-Hans = "没有里程碑"
+
+[github_pull.rail.no_one]
+en = "No one"
+zh-Hans = "无人"
+
+[github_pull.rail.no_projects]
+en = "None yet"
+zh-Hans = "暂无"
+
+[github_pull.rail.no_pulls]
+en = "No linked pull requests"
+zh-Hans = "没有关联的拉取请求"
+
+[github_pull.rail.no_reviewers]
+en = "No reviews"
+zh-Hans = "暂无评审"
+
+[github_pull.rail.pending]
+en = "Awaiting review"
+zh-Hans = "等待评审"
+
+[github_pull.rail.projects]
+en = "Projects"
+zh-Hans = "项目"
+
+[github_pull.rail.reviewers]
+en = "Reviewers"
+zh-Hans = "评审者"
+
+[github_pull.role.collaborator]
+en = "Collaborator"
+zh-Hans = "协作者"
+
+[github_pull.role.contributor]
+en = "Contributor"
+zh-Hans = "贡献者"
+
+[github_pull.role.first_time_contributor]
+en = "First-time contributor"
+zh-Hans = "首次贡献者"
+
+[github_pull.role.first_timer]
+en = "First-timer"
+zh-Hans = "新手"
+
+[github_pull.role.member]
+en = "Member"
+zh-Hans = "成员"
+
+[github_pull.role.owner]
+en = "Owner"
+zh-Hans = "所有者"
+
+[github_pull.tab.about]
+en = "Pull request"
+zh-Hans = "拉取请求"
+
+[github_pull.tab.checks]
+en = "Checks"
+zh-Hans = "检查"
+
+[github_pull.tab.commits]
+en = "Commits"
+zh-Hans = "提交"
+
+[github_pull.tab.conversation]
+en = "Conversation"
+zh-Hans = "对话"
+
+[github_pull.tab.files]
+en = "Files changed"
+zh-Hans = "更改的文件"
+
+[github_pull.timeline_failed]
+en = "Couldn't load the conversation"
+zh-Hans = "无法加载对话"
+
+[github_pull.try_again]
+en = "Try again"
+zh-Hans = "重试"
+
+[github_pull.verdict.approved]
+en = "approved these changes"
+zh-Hans = "批准了这些更改"
+
+[github_pull.verdict.changes_requested]
+en = "requested changes"
+zh-Hans = "请求了更改"
+
+[github_pull.verdict.reviewed]
+en = "reviewed"
+zh-Hans = "已评审"

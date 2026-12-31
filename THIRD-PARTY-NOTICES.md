@@ -24,6 +24,12 @@ under the MIT License, whose text is at the end.
 | Tern | Niuma |
 |---|---|
 | `lib/acp/src/{catalog,launch,install}.rs` | `crates/niuma-acp/src/{catalog,install}.rs` |
+| `app/tern/src/github/` | `crates/niuma-github/src/github/` |
+| `app/tern/src/view/github/`, `app/tern/src/session/github.rs` | `crates/niuma-github/src/{view/,block.rs}` |
+| `app/tern/src/view/diff/{mod,model,rows}.rs` | `crates/niuma-github/src/diff/` |
+| `app/tern/src/view/{menus,keymap}.rs`, `app/tern/src/view/git/{avatar,fmt}.rs` | `crates/niuma-github/src/{menus,avatar}.rs`, `crates/niuma-github/src/view/fmt.rs` |
+| `lib/notebook/src/ansi.rs` | `crates/niuma-github/src/view/run/ansi.rs` |
+| `app/tern/styles/{github*,diff-rows}.css`, `app/tern/locales/`, `app/tern/goldens/fixtures/github/` | `crates/niuma-github/{styles,locales,fixtures}/` |
 
 ## roboomp
 

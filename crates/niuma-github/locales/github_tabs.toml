@@ -1,0 +1,185 @@
+# GitHub blocks: a pull request's Commits, Checks and Files changed tabs.
+
+[github_tabs.commits.on]
+en = "Commits on {date}"
+zh-Hans = "{date} 的提交"
+
+[github_tabs.commits.none]
+en = "No commits yet"
+zh-Hans = "尚无提交"
+
+[github_tabs.commits.message]
+en = "Show the full message"
+zh-Hans = "显示完整消息"
+
+[github_tabs.commits.copy]
+en = "Copy the full SHA"
+zh-Hans = "复制完整 SHA"
+
+[github_tabs.commits.copied]
+en = "Copied"
+zh-Hans = "已复制"
+
+[github_tabs.commits.pair]
+en = "{a} and {b}"
+zh-Hans = "{a} 和 {b}"
+
+[github_tabs.commits.more]
+en = "{a} and {count, plural, one {{count} other} other {{count} others}}"
+zh-Hans = "{a} 和其他 {count, plural, other {{count} 人}}"
+
+[github_tabs.commits.committed]
+en = "committed {when}"
+zh-Hans = "提交于 {when}"
+
+[github_tabs.checks.none]
+en = "No checks ran on this pull request's latest commit"
+zh-Hans = "此拉取请求的最新提交没有运行任何检查"
+
+[github_tabs.checks.all_passed]
+en = "All checks have passed"
+zh-Hans = "所有检查均已通过"
+
+[github_tabs.checks.some_failed]
+en = "Some checks were not successful"
+zh-Hans = "部分检查未成功"
+
+[github_tabs.checks.some_pending]
+en = "Some checks haven't completed yet"
+zh-Hans = "部分检查尚未完成"
+
+[github_tabs.checks.n_success]
+en = "{count} successful"
+zh-Hans = "{count} 项成功"
+
+[github_tabs.checks.n_failure]
+en = "{count} failing"
+zh-Hans = "{count} 项失败"
+
+[github_tabs.checks.n_pending]
+en = "{count} in progress"
+zh-Hans = "{count} 个进行中"
+
+[github_tabs.checks.n_skipped]
+en = "{count} skipped"
+zh-Hans = "{count} 项已跳过"
+
+[github_tabs.checks.on_commit]
+en = "on"
+zh-Hans = "于"
+
+[github_tabs.checks.other]
+en = "Other checks"
+zh-Hans = "其他检查"
+
+[github_tabs.checks.statuses]
+en = "Commit statuses"
+zh-Hans = "提交状态"
+
+[github_tabs.checks.details]
+en = "Details"
+zh-Hans = "详情"
+
+[github_tabs.files.tree]
+en = "File tree"
+zh-Hans = "文件树"
+
+[github_tabs.files.changed]
+en = "{count, plural, one {{count} file changed} other {{count} files changed}}"
+zh-Hans = "{count, plural, other {{count} 个文件已更改}}"
+
+[github_tabs.files.viewed_of]
+en = "{viewed} / {count} viewed"
+zh-Hans = "已查看 {viewed} / {count}"
+
+[github_tabs.files.layout]
+en = "Diff layout"
+zh-Hans = "差异布局"
+
+[github_tabs.files.unified]
+en = "Unified"
+zh-Hans = "统一"
+
+[github_tabs.files.split]
+en = "Side by side"
+zh-Hans = "并排"
+
+[github_tabs.files.diff_failed]
+en = "Couldn't load the diff"
+zh-Hans = "无法加载差异"
+
+[github_tabs.files.comments_failed]
+en = "Couldn't load review comments"
+zh-Hans = "无法加载审查评论"
+
+[github_tabs.files.retry]
+en = "Try again"
+zh-Hans = "重试"
+
+[github_tabs.files.fold]
+en = "Fold or open the file"
+zh-Hans = "折叠或展开文件"
+
+[github_tabs.files.comments]
+en = "{count, plural, one {{count} review comment} other {{count} review comments}}"
+zh-Hans = "{count, plural, other {{count} 条审查评论}}"
+
+[github_tabs.files.viewed]
+en = "Viewed"
+zh-Hans = "已查看"
+
+[github_tabs.files.copy_path]
+en = "Copy the path"
+zh-Hans = "复制路径"
+
+[github_tabs.files.open]
+en = "Open the file on GitHub"
+zh-Hans = "在 GitHub 上打开文件"
+
+[github_tabs.files.load]
+en = "Load diff"
+zh-Hans = "加载差异"
+
+[github_tabs.files.held_generated]
+en = "Generated files are not rendered by default."
+zh-Hans = "默认不渲染生成的文件。"
+
+[github_tabs.files.binary]
+en = "Binary file not shown."
+zh-Hans = "不显示二进制文件。"
+
+[github_tabs.files.mode]
+en = "File mode changed from {old} to {new}."
+zh-Hans = "文件模式已从 {old} 更改为 {new}。"
+
+[github_tabs.files.moved]
+en = "File renamed without changes."
+zh-Hans = "文件已重命名,内容未更改。"
+
+[github_tabs.files.empty]
+en = "No changed lines to show."
+zh-Hans = "没有可显示的更改行。"
+
+[github_tabs.files.outdated]
+en = "Outdated"
+zh-Hans = "已过时"
+
+[github_tabs.files.added]
+en = "Added"
+zh-Hans = "已添加"
+
+[github_tabs.files.modified]
+en = "Modified"
+zh-Hans = "已修改"
+
+[github_tabs.files.deleted]
+en = "Deleted"
+zh-Hans = "已删除"
+
+[github_tabs.files.renamed]
+en = "Renamed"
+zh-Hans = "已重命名"
+
+[github_tabs.files.copied]
+en = "Copied"
+zh-Hans = "已复制"

@@ -1,0 +1,65 @@
+/* The title field (menus::rename): a menu under <body> whose one row is the field itself, borderless,
+   what Enter does at its end. */
+@scope (.gh-rename) {
+	:scope {
+		width: 280px;
+		display: flex;
+		flex-direction: column;
+		/* a GitHub title, sentences long */
+		&.wide {
+			width: 560px;
+		}
+	}
+	.gh-rename-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		height: 28px;
+		cursor: text;
+		padding: 0 9px;
+		border-radius: 7px;
+		font-size: 13px;
+		white-space: nowrap;
+		color: var(--t1);
+		> .ico {
+			flex: none;
+			width: 15px;
+			height: 15px;
+			color: var(--t3);
+		}
+		background: var(--row-cur);
+	}
+	.gh-rename-slot {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.gh-rename-in {
+		box-sizing: border-box;
+		width: 100%;
+		height: 20px;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: none;
+		font: inherit;
+		color: var(--t1);
+		&,
+		&:focus,
+		&:focus-visible {
+			box-shadow: none;
+			outline: none;
+		}
+		&::placeholder {
+			font-style: italic;
+			color: var(--t3);
+		}
+	}
+	.gh-rename-act {
+		flex: none;
+		max-width: 45%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--t3);
+	}
+}
