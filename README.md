@@ -93,6 +93,7 @@ app 也有现成的安装包，在 [Releases](https://github.com/zerx-lab/Niuma/
 | 在其他设备上登录 app | `niumad login` 生成一次性验证码 |
 | 更新 niumad | 在 app 的“机器”页点“更新”，或在那台机器上运行 `niumad update` |
 | 更新 Worker | 主机更新后自动部署；失败时“机器”页会说明原因，在主机上运行 `niumad cloud deploy` |
+| 让其他 agent 通过 MCP 查看和沟通任务 | `niumad guest add codex --allow steps,talk`，按输出的地址和 token 配置，见[外部 agent](docs/architecture.md#guests) |
 | 排查问题 | `niumad doctor` 逐项检查并说明怎么修 |
 
 更新和重启不会丢任务：运行中的任务先放回队列，重启后在原来的 session 里接着做；等待中的任务不受影响。
@@ -121,6 +122,7 @@ flowchart LR
 
 - **自主程度分三级**：起步（不是你派的活都要先批准）、协助（有先例的问题由裁判代答）、自主。
 - **陌生人的 issue** 默认只变成待批准的任务。批准之前，agent 看不到你的记忆和密钥，也不能推送。
+- **外部 agent** 用单独的 token 连接，默认只能查看。它提的任务要你批准才开始；它可以回答决策卡，但不能代你同意合并、发布等操作。
 - **高风险操作**（推送默认分支、强推、合并、发布、删除）会被拦下并变成一张卡片，你同意后只对那个任务放行。
 
 > [!WARNING]

@@ -112,12 +112,53 @@ for WebSockets, media and hooks. Errors are `{"error": "<code>", "message": "<pl
 | `POST /api/hosts/command` | client | `CommandRequest` → `Commanded`: a machine updates or restarts its `niumad`; not kept for one that is away, 503 and 504 as for a look |
 | `POST /api/host/looks/<id>` | machine | `Seen` or `Commanded`, the answer to a `HostFrame::Look` or `Command` |
 | `WS /api/host/stream` | machine | receives `HostFrame`, sends `LiveFrame`; `ping` → `pong` |
-| `GET /api/host/inbox?after=<seq>` | primary | → `{items: InboxItem[]}`; everything up to `after` is dropped |
+| `GET /api/host/inbox?after=<seq>&guests=1` | primary | → `{items: InboxItem[]}`; everything up to `after` is dropped. Without `guests=1`, from an older `niumad`, the requests of guests are left out |
+| `GET, POST /api/guests` · `DELETE /api/guests/<name>` | client | `{guests}` · `{name, scopes, projects, days}` → the guest and its `token`, shown once |
+| `POST /mcp` | guest | see Guests |
 | `POST /api/host/events` | machine | `{events: HubEvent[]}`, idempotent by id |
 | `PUT /api/host/state` | primary | `Status` |
 | `POST /api/host/deliveries` | primary | `{outcomes: DeliveryOutcome[]}` |
 | `GET /api/files/changes?since=<rev>` · `POST /api/files/commit` | machine | as in Noop's `files.ts` |
 | `POST /hook/github` · `POST /hook/<id>` | anyone with the secret | → 202 `{state}` |
+
+### Guests
+
+A guest is a tool of others, such as another agent, that the owner lets see and talk to the team over MCP. `niumad guest
+add <name>` makes its token (`cloud/src/guests.ts`), which opens `/mcp` and nothing under `/api/`. `/mcp` is Streamable
+HTTP with JSON answers and no sessions; it speaks 2026-07-28 and, for clients that start with `initialize`, 2025-03-26 to
+2025-11-25.
+
+| Scope | Tools |
+|---|---|
+| `read`, always | `get_status`, `list_tasks`, `get_task`, `get_steps`, `list_decisions`, `get_decision`, `list_reports`, `read_report` |
+| `steps` | `get_steps` with `detail`: prompts, thoughts and tool output |
+| `talk` | `message_task`, `create_task`, `cancel_task` (its own), `ask_team`, `get_request` |
+| `answer` | `answer_decision` |
+| `start` | its new tasks need no approval, and its words reopen finished ones |
+
+A token for some projects sees nothing of the others, nor of work without a project, and has no `ask_team`.
+
+- **Steps** stay on the machine that ran the task. The Worker asks it with a `Look::Transcript` and stores nothing; the
+  machine takes out the team's secrets and what looks like a token. A page's `next` stays before a tool that still runs,
+  so following a run misses no result.
+- **Requests** go to the primary through the inbox as `InboxKind::Guest`. It settles one with an event whose `client_id`
+  is `guest:<id>:done` or `:failed`. A call waits 15 s for that; after it, `get_request` has the outcome for 30 days.
+- **How a task goes on** with a guest:
+
+| State | A guest's `message_task` | Else |
+|---|---|---|
+| `proposed` | kept | the owner approves it |
+| `inbox`, `active` | reaches the next prompt | |
+| `waiting` | it goes on now | what `wait` names happens |
+| `blocked` | kept | `answer_decision`, or the owner answers |
+| `done`, `failed` | reopens it, with `start` | `create_task` with `follows` |
+| `rejected` | refused | only the owner reopens it |
+
+- **Never the owner.** A guest's words and answers carry its name. Its answer (`AnsweredBy::Guest`) sets no
+  `gate_override` and is no precedent, menus and proposals are not its to pick, and a task that acts on the owner's
+  approval takes none of its words. Its tasks have trust `member`. The brain answers its questions without write tools
+  and without the owner's memory.
+- 60 calls a minute, and none while the Worker is over its daily budget.
 
 ### Webhooks
 
