@@ -4002,7 +4002,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "niuma"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "block2",
  "brayer",
@@ -4032,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "niuma-acp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
@@ -4047,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "niuma-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff 1.1.1",
  "serde",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "niuma-github"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "brayer",
  "flume",
@@ -4090,7 +4090,7 @@ dependencies = [
 
 [[package]]
 name = "niuma-hub"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "niumad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
