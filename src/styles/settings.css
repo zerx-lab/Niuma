@@ -606,6 +606,30 @@
 	gap: 8px;
 }
 
+/* a version, what is said about it, and the buttons */
+.frm-version {
+	.frm-version-words {
+		flex: 1;
+		min-width: 0;
+		line-height: 28px;
+		overflow-wrap: anywhere;
+
+		&.bad {
+			color: var(--bad-ink);
+		}
+	}
+
+	.frm-version-actions {
+		flex: none;
+		display: flex;
+		gap: 8px;
+
+		&:empty {
+			display: none;
+		}
+	}
+}
+
 .host-tasks:empty {
 	display: none;
 }

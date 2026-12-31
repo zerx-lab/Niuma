@@ -10,11 +10,13 @@ use jiff::{SignedDuration, Timestamp};
 use niuma_core::{
     AccountState, AccountView, Activity, Answered, AnsweredBy, Autonomy, ChangedFile, DecisionKind,
     DecisionView, DeliveryState, DeliveryView, EventKind, FileChange, FileView, FolderEntry,
-    FolderView, Hold, Hook, HookCreated, HostLoad, HostView, HubEvent, LiveBlock, LiveEntry,
-    LiveFrame, Look, LookRequest, MemberView, NewMessage, NewTask, Op, Owner, PlanItem, PlanState,
-    Priority, Project, RestMode, RestState, Routine, RuntimeView, Seen, Settings, Source, Status,
-    TaskDetail, TaskState, TaskView, ToolStatus, Wait, WaitReason, WorkspaceKind, WorkspaceView,
+    FolderView, Hold, Hook, HookCreated, HostCommand, HostLoad, HostView, HubEvent, LiveBlock,
+    LiveEntry, LiveFrame, Look, LookRequest, MemberView, NewMessage, NewTask, Op, Owner, PlanItem,
+    PlanState, Priority, Project, RestMode, RestState, Routine, RuntimeView, Seen, Settings,
+    Source, Status, TaskDetail, TaskState, TaskView, ToolStatus, Upkeep, Wait, WaitReason,
+    WorkspaceKind, WorkspaceView,
 };
+use niuma_hub::Release;
 
 use crate::{
     state::{
@@ -27,6 +29,8 @@ use crate::{
 const START: Timestamp = Timestamp::constant(1_798_645_200, 0);
 /// 09:00 the next morning, when the rest ends.
 const MORNING: Timestamp = Timestamp::constant(1_798_645_200 + 9 * 3600 + 20 * 60, 0);
+/// The version GitHub has.
+const LATEST: &str = "0.2.0";
 /// Between two entries of a watched transcript.
 const STEP_MS: f64 = 1500.0;
 /// Entries of the transcript a watcher gets at once.
@@ -57,6 +61,8 @@ pub struct Demo {
     replays: Vec<(DeliveryView, f64)>,
     /// Channels whose lead still has to answer the owner, and when.
     replies: Vec<(Option<String>, f64)>,
+    /// Machines that update or restart, and when they get on with it.
+    upkeeps: Vec<(String, HostCommand, f64)>,
     now_ms: f64,
     next_task: u32,
     next_event: u32,
@@ -114,6 +120,7 @@ impl Demo {
             issued: 0,
             replays: Vec::new(),
             replies: Vec::new(),
+            upkeeps: Vec::new(),
             now_ms: 0.0,
             next_task: 41,
             next_event: 100,
@@ -283,6 +290,20 @@ impl Demo {
                 seen: Ok(self.seen(&request, now)),
                 request,
             }),
+            Command::Tell(request) => {
+                let first = match request.command {
+                    HostCommand::Update => Upkeep::Updating,
+                    HostCommand::Restart => Upkeep::Restarting,
+                };
+                self.set_upkeep(&request.host, first, out);
+                let due = self.now_ms + 2.0 * STEP_MS;
+                self.upkeeps.push((request.host, request.command, due));
+            }
+            Command::LoadRelease => out.push(Message::Release(Ok(Some(Release {
+                version: LATEST.to_owned(),
+                page: "https://github.com/zerx-lab/Niuma/releases".to_owned(),
+                assets: Vec::new(),
+            })))),
             Command::UploadMedia { name, bytes } => {
                 let url = format!("/media/demo-{}", self.media.len() + 1);
                 self.media.insert(url.clone(), bytes);
@@ -872,6 +893,33 @@ impl Demo {
     }
 }
 
+impl Demo {
+    fn set_upkeep(&mut self, host: &str, upkeep: Upkeep, out: &mut Vec<Message>) {
+        if let Some(host) = self.status.hosts.iter_mut().find(|h| h.name == host) {
+            host.upkeep = Some(upkeep);
+        }
+        out.push(Message::Status(Box::new(self.status.clone())));
+    }
+
+    /// An update is followed by a restart, and that by the usual.
+    fn advance_upkeeps(&mut self, now_ms: f64, out: &mut Vec<Message>) {
+        for (host, command, due) in std::mem::take(&mut self.upkeeps) {
+            if due > now_ms {
+                self.upkeeps.push((host, command, due));
+            } else if command == HostCommand::Update {
+                if let Some(held) = self.status.hosts.iter_mut().find(|h| h.name == host) {
+                    LATEST.clone_into(&mut held.version);
+                }
+                self.set_upkeep(&host, Upkeep::Restarting, out);
+                let due = now_ms + 2.0 * STEP_MS;
+                self.upkeeps.push((host, HostCommand::Restart, due));
+            } else {
+                self.set_upkeep(&host, Upkeep::Ready, out);
+            }
+        }
+    }
+}
+
 impl Backend for Demo {
     fn connect(&mut self, wake: Wake) {
         if !self.inbox.is_empty() {
@@ -894,6 +942,7 @@ impl Backend for Demo {
         }
         self.finish_replays(now_ms, &mut out);
         self.finish_replies(now_ms, &mut out);
+        self.advance_upkeeps(now_ms, &mut out);
         for at in 0..self.watches.len() {
             let watch = &self.watches[at];
             if watch.next_ms <= now_ms
@@ -925,6 +974,7 @@ impl Backend for Demo {
             .map(|w| w.next_ms)
             .chain(self.replays.iter().map(|&(_, due)| due))
             .chain(self.replies.iter().map(|&(_, due)| due))
+            .chain(self.upkeeps.iter().map(|&(_, _, due)| due))
             .reduce(f64::min)
             .map(|due| (due - self.now_ms).max(0.0))
     }
@@ -1561,6 +1611,7 @@ fn status() -> Status {
         os: os.to_owned(),
         arch: arch.to_owned(),
         version: "0.1.0".to_owned(),
+        upkeep: Some(Upkeep::Ready),
         caps: vec![os.to_owned()],
         load: HostLoad {
             cores: 12,

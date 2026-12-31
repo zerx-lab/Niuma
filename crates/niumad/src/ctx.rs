@@ -30,6 +30,7 @@ use crate::{
     run::Runs,
     sync::Mirror,
     tools::Loopback,
+    upkeep::Keeper,
 };
 
 const SECRETS_AGE: SignedDuration = SignedDuration::from_hours(1);
@@ -69,6 +70,7 @@ pub struct Ctx {
     pub governor: Governor,
     pub loopback: Loopback,
     pub flows: Flows,
+    pub upkeep: Keeper,
     store: Store,
     mirror: tokio::sync::Mutex<Mirror>,
     outbox: Outbox,
@@ -94,6 +96,7 @@ impl Ctx {
             governor: Governor::new(&home),
             loopback: Loopback::start().await?,
             flows: Flows::default(),
+            upkeep: Keeper::default(),
             home,
             local,
             hub,

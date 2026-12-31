@@ -107,6 +107,7 @@ impl Page {
                 prefix: REPORTS.to_owned(),
             }],
             Self::Settings(settings::Section::Accounts) => vec![Command::LoadSecrets],
+            Self::Hosts | Self::Settings(settings::Section::General) => vec![Command::LoadRelease],
             _ => Vec::new(),
         }
     }

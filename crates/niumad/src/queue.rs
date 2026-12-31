@@ -23,7 +23,7 @@ use tracing::warn;
 
 use crate::{
     accounts::Pick, ask, ctx::Ctx, decisions, inbox, judge, look, routines, run, runtimes, status,
-    tasks,
+    tasks, upkeep,
 };
 
 const TICK: Duration = Duration::from_secs(30);
@@ -329,9 +329,11 @@ pub fn has_room(view: &View, task: &Task, started: &[&Task]) -> bool {
 }
 
 /// Ticks every 30 s and on each nudge until SIGINT, SIGTERM or
-/// [`Ctx::stop`], then drains the runs.
+/// [`Ctx::stop`], then drains the runs. SIGUSR1 asks for a restart.
 pub async fn run_loop(ctx: Arc<Ctx>) -> Result<()> {
     let signal = stop_signal()?;
+    let restart = restart_signal()?;
+    tokio::pin!(signal);
     let mut stream = niuma_hub::host_stream(ctx.hub.clone());
     let ticking = async {
         let mut every = tokio::time::interval(TICK);
@@ -360,13 +362,18 @@ pub async fn run_loop(ctx: Arc<Ctx>) -> Result<()> {
         loop {
             tokio::select! {
                 event = stream.recv() => match event {
-                    Some(
-                        StreamEvent::Connected
-                        | StreamEvent::Frame(HostFrame::Inbox | HostFrame::Files),
-                    ) => ctx.nudge(),
+                    Some(StreamEvent::Connected) => {
+                        upkeep::settled(&ctx.home);
+                        ctx.upkeep.connected();
+                        ctx.nudge();
+                    }
+                    Some(StreamEvent::Frame(HostFrame::Inbox | HostFrame::Files)) => ctx.nudge(),
                     Some(StreamEvent::Frame(HostFrame::Watch { tasks })) => ctx.runs.watch(tasks),
                     Some(StreamEvent::Frame(HostFrame::Look { id, task, look })) => {
                         tokio::spawn(look::answer(ctx.clone(), id, task, look));
+                    }
+                    Some(StreamEvent::Frame(HostFrame::Command { id, command })) => {
+                        tokio::spawn(upkeep::command(ctx.clone(), id, command));
                     }
                     Some(StreamEvent::Disconnected(reason)) => {
                         warn!(reason, "hub stream lost");
@@ -388,14 +395,45 @@ pub async fn run_loop(ctx: Arc<Ctx>) -> Result<()> {
     tokio::select! {
         () = &mut ticking => {}
         () = listening => {}
-        () = signal => {
+        () = &mut signal => {
+            ctx.upkeep.stay_down();
             ctx.stop();
             ticking.await;
         }
+        () = restart => {
+            upkeep::restart(&ctx);
+            ticking.await;
+        }
     }
-    ctx.runs.drain(GRACE).await;
-    logged("push", ctx.push().await);
+    let ending = async {
+        ctx.runs.drain(GRACE).await;
+        logged("push", ctx.push().await);
+    };
+    tokio::pin!(ending);
+    tokio::select! {
+        () = &mut ending => {}
+        // Without a restart ahead the signal has come already, or nobody waits
+        // for more than the end.
+        () = &mut signal, if ctx.upkeep.restarting() => {
+            ctx.upkeep.stay_down();
+            ending.await;
+        }
+    }
     Ok(())
+}
+
+#[cfg(unix)]
+fn restart_signal() -> Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut asked = signal(SignalKind::user_defined1())?;
+    Ok(async move {
+        asked.recv().await;
+    })
+}
+
+#[cfg(not(unix))]
+fn restart_signal() -> Result<impl Future<Output = ()>> {
+    Ok(std::future::pending())
 }
 
 #[cfg(unix)]
@@ -772,6 +810,7 @@ mod tests {
             os: if name == "mac" { "macos" } else { "linux" }.to_owned(),
             arch: "aarch64".to_owned(),
             version: "0".to_owned(),
+            upkeep: None,
             caps: caps.iter().map(|cap| (*cap).to_owned()).collect(),
             load: HostLoad::default(),
             running: Vec::new(),

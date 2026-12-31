@@ -345,7 +345,7 @@ fn launchd_plist(unit: &Unit) -> String {
   <key>KeepAlive</key>
   <true/>
   <key>ExitTimeOut</key>
-  <integer>60</integer>
+  <integer>90</integer>
   <key>StandardOutPath</key>
   <string>{log}</string>
   <key>StandardErrorPath</key>
@@ -386,7 +386,9 @@ ExecStart={exe} run
 Environment={path}
 {home}Restart=always
 RestartSec=10
-TimeoutStopSec=60
+# The daemon ends its agents itself, after their tasks are back in the queue.
+KillMode=mixed
+TimeoutStopSec=90
 # At the memory limit one build is killed, not the daemon with all its runs.
 OOMPolicy=continue
 

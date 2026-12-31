@@ -4,16 +4,25 @@ use std::{
     fs::{self, File, TryLockError},
     io::{self, Write},
     path::{Path, PathBuf},
+    process::{Child, ExitCode},
     sync::Mutex,
 };
 
 use anyhow::{Context as _, Result};
 use jiff::{ZonedDateTime, civil::Date};
+use niuma_core::model::Upkeep;
 use niuma_hub::Hub;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
-use super::joined;
-use crate::{ctx::Ctx, home::Home, memory::Guard, queue, run};
+use super::{cloud, joined};
+use crate::{
+    ctx::Ctx,
+    home::{Home, niumad_path},
+    memory::Guard,
+    queue, run,
+    tasks::tr,
+    upkeep::{self, Start},
+};
 
 const LOCK: &str = "niumad.lock";
 const LOG_PREFIX: &str = "niumad-";
@@ -21,15 +30,25 @@ const KEPT_DAYS: i32 = 14;
 /// Set by the launchd job, whose output file would grow without end.
 pub(super) const UNDER_LAUNCHD: &str = "NIUMA_LAUNCHD";
 
-pub(super) async fn run(home: Home) -> Result<()> {
+/// Runs until it is told to stop; whether it is to start again.
+pub(super) async fn run(home: Home) -> Result<bool> {
     let local = joined(&home)?;
     let mut lock = lock(&home)?.context("niumad 已经在运行")?;
     // For someone who looks; the lock itself is what counts.
     lock.set_len(0)?;
     write!(lock, "{}", std::process::id())?;
     logging(&home)?;
-    keep_awake();
-    tracing::info!(host = %local.host, primary = local.primary, "niumad starts");
+    let started = upkeep::start(&home);
+    if started == Start::PutBack {
+        return Ok(true);
+    }
+    let awake = keep_awake();
+    tracing::info!(
+        host = %local.host,
+        primary = local.primary,
+        version = env!("CARGO_PKG_VERSION"),
+        "niumad starts"
+    );
     if let Some(guard) = Guard::new() {
         tokio::spawn(guard.run());
     }
@@ -37,7 +56,57 @@ pub(super) async fn run(home: Home) -> Result<()> {
     run::remove_temporary(home.path(run::TEMPORARY)).await;
     let hub = Hub::new(&local.hub, Some(local.token.clone()));
     let ctx = Ctx::open(home, local, hub).await?;
-    queue::run_loop(ctx).await
+    if let Start::After(version) = started {
+        let message = tr!(
+            ctx.settings(),
+            "{} 启动不了，已经换回 {}",
+            "{} did not start; back on {}",
+            version,
+            env!("CARGO_PKG_VERSION")
+        );
+        ctx.upkeep.set(Upkeep::Failed { message });
+    }
+    if ctx.local.primary {
+        tokio::spawn(cloud::keep_current(ctx.clone()));
+    }
+    queue::run_loop(ctx.clone()).await?;
+    // It watches this process, which goes on under the next daemon.
+    if let Some(mut awake) = awake {
+        let _ = awake.kill();
+        let _ = awake.wait();
+    }
+    Ok(ctx.upkeep.restarting())
+}
+
+/// Turns this process into the installed `niumad`, an updated one included. It
+/// stays the one the service manager or the terminal started.
+#[cfg(unix)]
+pub(super) fn again() -> Result<ExitCode> {
+    use std::os::unix::process::CommandExt as _;
+    let program = niumad_path()?;
+    let error = std::process::Command::new(&program).arg("run").exec();
+    Err(error).with_context(|| format!("启动不了 {}", program.display()))
+}
+
+/// Task Scheduler starts it again after a failure.
+#[cfg(not(unix))]
+pub(super) fn again() -> Result<ExitCode> {
+    Ok(ExitCode::FAILURE)
+}
+
+/// Asks the daemon on this home folder to restart; false when none runs.
+#[cfg(unix)]
+pub(super) fn restart(home: &Home) -> Result<bool> {
+    if !running(home)? {
+        return Ok(false);
+    }
+    let pid = fs::read_to_string(home.path(LOCK))?;
+    let pid: libc::pid_t = pid.trim().parse().context("niumad.lock 里没有进程号")?;
+    // SAFETY: `kill` only sends a signal; the lock says that the process lives.
+    if unsafe { libc::kill(pid, libc::SIGUSR1) } != 0 {
+        return Err(io::Error::last_os_error()).context("通知不了正在运行的 niumad");
+    }
+    Ok(true)
 }
 
 /// The lock a running daemon holds; none when another process has it.
@@ -131,9 +200,9 @@ fn prune(dir: &Path, today: Date) {
 }
 
 /// Keeps the Mac from idle sleep for as long as this process lives.
-fn keep_awake() {
+fn keep_awake() -> Option<Child> {
     if !cfg!(target_os = "macos") {
-        return;
+        return None;
     }
     let pid = std::process::id().to_string();
     let spawned = std::process::Command::new("/usr/bin/caffeinate")
@@ -141,7 +210,7 @@ fn keep_awake() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .spawn();
-    if let Err(error) = spawned {
-        tracing::warn!("cannot keep the Mac awake: {error}");
-    }
+    spawned
+        .inspect_err(|error| tracing::warn!("cannot keep the Mac awake: {error}"))
+        .ok()
 }

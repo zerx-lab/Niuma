@@ -197,4 +197,10 @@ pub enum HostFrame {
         task: String,
         look: super::Look,
     },
+    /// An owner updates or restarts this machine's `niumad`. The answer goes
+    /// the same way as that to a look.
+    Command {
+        id: String,
+        command: super::HostCommand,
+    },
 }

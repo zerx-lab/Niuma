@@ -551,6 +551,11 @@ impl Run {
                     Ok(end) => return end,
                     Err(failure) => failure,
                 };
+                // Who stops the daemon may stop its agents with it (systemd
+                // signals the whole service): not a failure of the task.
+                if self.ctx.stopping() {
+                    return self.finished_or(End::release(DRAINED));
+                }
                 match ask::report(&self.ctx, &account, &failure).await {
                     Some(Fault::Quota { until }) => {
                         reset = [reset, Some(until)].into_iter().flatten().min();
@@ -1112,7 +1117,7 @@ impl Run {
 
     /// Why no further prompt is sent now.
     fn halted(&self) -> Option<&'static str> {
-        if *self.signal.borrow() >= Signal::Drain {
+        if self.ctx.stopping() || *self.signal.borrow() >= Signal::Drain {
             return Some(DRAINED);
         }
         self.resting()
@@ -1289,6 +1294,8 @@ mod tests {
         Pick(&'static str, &'static str),
         Night,
         Stop,
+        /// The daemon is told to stop.
+        Shutdown,
         Fail(&'static str),
         /// Until cancelled.
         Hang,
@@ -1446,6 +1453,7 @@ mod tests {
                         }
                         Step::Night => script.ctx.set_now(NIGHT.parse().unwrap()),
                         Step::Stop => assert!(script.ctx.runs.stop(&script.task)),
+                        Step::Shutdown => script.ctx.stop(),
                         Step::Fail(message) => {
                             return Err(niuma_acp::Error::Protocol(message.to_owned()));
                         }
@@ -1699,6 +1707,17 @@ mod tests {
         assert_eq!(task.state, TaskState::Active);
         assert_eq!(fixture.prompts().len(), 1);
         assert!(fixture.hub.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_dies_with_the_daemon_is_no_failed_attempt() {
+        let turns = vec![vec![Step::Shutdown, Step::Fail("the agent exited")]];
+        let (_, task) = run(turns).await;
+
+        assert_eq!(task.state, TaskState::Inbox);
+        assert_eq!(task.meta.attempt, 0);
+        assert!(task.meta.not_before.is_none());
+        assert!(task.meta.session.is_some());
     }
 
     #[tokio::test]

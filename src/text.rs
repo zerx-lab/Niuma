@@ -682,6 +682,10 @@ pub const DO_DELETE_HOOK: Text = Text::new("删除 webhook", "delete the webhook
 pub const DO_GITHUB_SECRET: Text = Text::new("生成 GitHub 密钥", "create the GitHub secret");
 pub const DO_LOAD_DELIVERIES: Text = Text::new("读取投递记录", "load deliveries");
 pub const DO_REPLAY: Text = Text::new("重新投递", "replay the delivery");
+pub const DO_COMMAND_HOST: Text = Text::new("操作机器", "reach the machine");
+pub const DO_CHECK_VERSION: Text = Text::new("检查更新", "check for updates");
+pub const DO_UPDATE_HOST: Text = Text::new("更新", "update");
+pub const WHY_GITHUB_OFFLINE: Text = Text::new("连不上 GitHub", "can't reach GitHub");
 pub const WHY_OFFLINE: Text = Text::new("连不上 hub", "can't reach the hub");
 pub const WHY_UNAUTHORIZED: Text = Text::new("没有权限", "not allowed");
 pub const WHY_UNREADABLE: Text = Text::new(
@@ -997,8 +1001,8 @@ pub const HOST_SILENT: Text = Text::new(
     "No answer from the machine; its niumad may need an update",
 );
 pub const HUB_TOO_OLD: Text = Text::new(
-    "hub 还不支持查看文件，需要更新",
-    "The hub can't show files yet; update it",
+    "hub 版本太旧，在主机上运行 niumad cloud deploy 更新",
+    "The hub is too old; run niumad cloud deploy on the primary",
 );
 pub const FILE_ADDED: Text = Text::new("新增", "Added");
 pub const FILE_MODIFIED: Text = Text::new("修改", "Modified");
@@ -1259,6 +1263,27 @@ pub const ORDER_EMPTY: Text = Text::new(
 );
 pub const ORDER_GRIP_HINT: Text =
     Text::new("拖动，或按 ↑↓ 调整顺序", "Drag, or press ↑↓ to reorder");
+
+pub const VERSION: Text = Text::new("版本", "Version");
+pub const VERSION_HINT: Text = Text::new(
+    "其他机器上的 niumad 在“机器”页更新",
+    "Update niumad on your machines from the Machines page",
+);
+pub const VERSION_APP: Text = Text::new("Niuma app", "Niuma app");
+pub const VERSION_CHECK: Text = Text::new("检查更新", "Check for updates");
+pub const VERSION_CHECKING: Text = Text::new("正在检查更新", "Checking for updates");
+pub const VERSION_DOWNLOAD: Text = Text::new("下载", "Download");
+pub const VERSION_LATEST: Text = Text::new("已是最新版本", "Up to date");
+pub const VERSION_NONE: Text = Text::new("还没有发布过版本", "Nothing released yet");
+
+/// A version and what there is to say about it.
+pub fn version(version: &str, remark: &str) -> String {
+    format!("{version} · {remark}")
+}
+
+pub fn version_offered(latest: &str) -> String {
+    say!("有新版本 {latest}", "{latest} is available")
+}
 
 pub const GENERAL_YOU: Text = Text::new("你", "You");
 pub const OWNER_NAME: Text = Text::new("称呼", "Name");
@@ -1907,6 +1932,60 @@ pub const HOST_JOIN_NO_HUB: Text = Text::new(
     "连上 hub 后这里显示加入命令",
     "The join command appears once the hub is connected",
 );
+
+pub const HOST_UPDATE: Text = Text::new("更新", "Update");
+pub const HOST_RESTART: Text = Text::new("重启", "Restart");
+pub const HOST_UPDATING: Text = Text::new("正在下载新版本", "Downloading the new version");
+pub const HOST_RESTARTING: Text = Text::new("正在重启", "Restarting");
+pub const HOST_DEPLOYING: Text = Text::new("正在更新 Worker", "Updating the Worker");
+pub const HOST_BUSY: Text = Text::new(
+    "这台机器正在更新或重启",
+    "This machine is already updating or restarting",
+);
+pub const HOST_NO_UPKEEP: Text = Text::new(
+    "不支持远程更新，先在这台机器上手动更新一次",
+    "Can't be updated from here; update it by hand once",
+);
+
+pub fn host_deploy_failed(why: &str) -> String {
+    say!(
+        "Worker 没有更新：{why}。在这台机器上运行 niumad cloud deploy",
+        "The Worker was not updated: {why}. Run niumad cloud deploy on this machine"
+    )
+}
+
+pub fn host_update_to(host: &str, version: &str) -> String {
+    say!(
+        "把 {host} 更新到 {version}？",
+        "Update {host} to {version}?"
+    )
+}
+
+pub fn host_restart(host: &str) -> String {
+    say!("重启 {host} 上的 niumad？", "Restart niumad on {host}?")
+}
+
+/// What a restart does to the tasks of a machine.
+pub fn host_interrupts(running: usize, resting: bool) -> String {
+    if running == 0 {
+        return say!(
+            "现在没有任务在跑，等待中的任务不受影响。",
+            "Nothing runs on it now, and waiting tasks are not affected."
+        );
+    }
+    let s = plural(running);
+    if resting {
+        say!(
+            "{running} 个运行中的任务会暂停，休息结束后在原来的 session 里接着做。等待中的任务不受影响。",
+            "{running} running task{s} will pause and go on in the same session after the rest. Waiting tasks are not affected."
+        )
+    } else {
+        say!(
+            "{running} 个运行中的任务会暂停，重启后在原来的 session 里接着做。等待中的任务不受影响。",
+            "{running} running task{s} will pause and go on in the same session after the restart. Waiting tasks are not affected."
+        )
+    }
+}
 
 pub fn host_offline(seen: &str) -> String {
     say!("离线，最后在线 {seen}", "Offline, last seen {seen}")

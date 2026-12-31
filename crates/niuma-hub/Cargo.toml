@@ -12,6 +12,7 @@ jiff.workspace = true
 niuma-core.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "socks", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

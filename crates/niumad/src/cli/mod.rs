@@ -14,6 +14,7 @@ use std::{
     io::{IsTerminal as _, Write as _},
     path::PathBuf,
     process::{Command as Process, ExitCode, Stdio},
+    time::Duration,
 };
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -22,7 +23,10 @@ use niuma_core::Priority;
 use niuma_hub::Hub;
 use tracing_subscriber::EnvFilter;
 
-use crate::home::{Home, Local};
+use crate::{
+    home::{Home, Local},
+    upkeep,
+};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -52,6 +56,8 @@ enum Command {
     AppSession,
     /// 在前台运行后台程序
     Run,
+    /// 更新到最新发布的版本，并重启正在运行的后台程序
+    Update,
     /// 管理开机自启的服务
     Service {
         #[command(subcommand)]
@@ -299,7 +305,32 @@ fn dispatch(command: Command) -> Result<ExitCode> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    if command == Command::Run {
+        let again = runtime.block_on(daemon::run(Home::open()?))?;
+        // Ends what is left, agents included: the next daemon starts its own.
+        runtime.shutdown_timeout(Duration::from_secs(5));
+        return if again {
+            daemon::again()
+        } else {
+            Ok(ExitCode::SUCCESS)
+        };
+    }
     runtime.block_on(execute(command))
+}
+
+async fn update() -> Result<()> {
+    let home = Home::open()?;
+    let version = upkeep::install(&home, &niuma_core::Settings::default()).await?;
+    println!("已更新到 {version}。");
+    #[cfg(unix)]
+    {
+        if daemon::restart(&home)? {
+            println!("后台程序正在重启，运行中的任务会在原来的 session 里接着做。");
+        }
+    }
+    #[cfg(not(unix))]
+    println!("重启后台程序后生效。");
+    Ok(())
 }
 
 async fn execute(command: Command) -> Result<ExitCode> {
@@ -333,7 +364,7 @@ async fn execute(command: Command) -> Result<ExitCode> {
         }
         Command::Login => commands::login().await?,
         Command::AppSession => commands::app_session().await?,
-        Command::Run => daemon::run(Home::open()?).await?,
+        Command::Update => update().await?,
         Command::Service { command } => return service::command(&Home::open()?, command),
         Command::Webhook { command } => return webhook::command(command).await,
         Command::Project { command } => commands::project(command).await?,
@@ -341,7 +372,7 @@ async fn execute(command: Command) -> Result<ExitCode> {
         Command::Rest { action, json } => commands::rest(action, json).await?,
         Command::Status { json } => commands::status(json).await?,
         Command::Doctor => return doctor::doctor().await,
-        Command::Mcp => unreachable!("handled before the runtime starts"),
+        Command::Run | Command::Mcp => unreachable!("handled by `dispatch`"),
     }
     Ok(ExitCode::SUCCESS)
 }

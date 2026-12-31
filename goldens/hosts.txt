@@ -3,6 +3,12 @@ size 1200 1100
 click "#nav-hosts"
 wait 300
 shot hosts
+click "#host-update-nuc-linux"
+wait 300
+shot hosts-update
+click ".mdl-go"
+wait 300
+shot hosts-updating
 size 390 844
 wait 300
 shot hosts-phone

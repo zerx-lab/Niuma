@@ -584,6 +584,31 @@ pub fn on_check(
     });
 }
 
+/// A version with what is to be said about it, and buttons after it.
+pub struct VersionRow {
+    pub words: NodeId,
+    pub actions: NodeId,
+}
+
+impl VersionRow {
+    /// Removes the buttons.
+    pub fn clear(&self, doc: &mut Document) {
+        for child in doc.children(self.actions).to_vec() {
+            doc.remove(child);
+        }
+    }
+}
+
+pub fn version_row(doc: &mut Document, parent: NodeId, id: &str, label: &str) -> VersionRow {
+    let row = element(doc, parent, Tag::Div, "frm-row");
+    doc.add_class(row, "frm-version");
+    text_element(doc, row, Tag::Span, "frm-label", label);
+    let words = element(doc, row, Tag::Span, "frm-version-words");
+    doc.set_attr(words, "id", id.to_owned());
+    let actions = element(doc, row, Tag::Div, "frm-version-actions");
+    VersionRow { words, actions }
+}
+
 /// A quiet button that runs `run`.
 pub fn button(
     doc: &mut Document,

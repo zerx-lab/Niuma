@@ -18,6 +18,7 @@ mod runtimes;
 mod safety;
 #[cfg(test)]
 mod tests;
+mod version;
 
 use self::form::Form;
 use super::{Ctx, Page, View};

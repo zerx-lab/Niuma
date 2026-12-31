@@ -15,6 +15,7 @@ use niuma_core::{
 use super::{
     Latest,
     form::{self, Checks, Dropdown, Form, Label, Radios},
+    version::Version,
 };
 use crate::{
     pages::{Ctx, View},
@@ -163,6 +164,7 @@ pub struct General {
     judge: SwitchHandle,
     idle: SwitchHandle,
     projects: Checks,
+    version: Version,
 }
 
 impl General {
@@ -567,7 +569,9 @@ impl General {
                 latest.submit(doc, &link, &form);
             });
         }
+        let version = Version::mount(doc, parent, link);
         Self {
+            version,
             latest,
             form,
             choices: [brain, judge],
@@ -590,6 +594,9 @@ impl View for General {
                 .map(|p| (p.slug.clone(), p.name.clone()))
                 .collect();
             self.projects.items(doc, items);
+        }
+        if changes.any(Changes::SETTINGS | Changes::RELEASE) {
+            self.version.update(doc, ctx);
         }
         if !changes.any(Changes::SETTINGS | Changes::STATUS) {
             return;

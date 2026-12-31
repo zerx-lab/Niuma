@@ -19,8 +19,8 @@ use std::{
 
 use brayer::window::Wake;
 use jiff::Timestamp;
-use niuma_core::{ClientFrame, LookRequest, OwnerFrame};
-use niuma_hub::{Error, Hub, OwnerStream, StreamEvent, owner_stream};
+use niuma_core::{ClientFrame, Commanded, LookRequest, OwnerFrame};
+use niuma_hub::{Error, Hub, OwnerStream, Releases, StreamEvent, owner_stream};
 use serde::{Deserialize, Serialize};
 use tokio::{
     runtime::{Builder, Runtime},
@@ -196,6 +196,8 @@ enum Lane {
     Projects,
     File(String),
     Look(LookRequest),
+    Command(String),
+    Release,
     Upload,
     Media(String),
     Secrets,
@@ -495,6 +497,8 @@ impl Actor {
                 Lane::File(path.clone())
             }
             Command::Look(request) => Lane::Look(request.clone()),
+            Command::Tell(request) => Lane::Command(request.host.clone()),
+            Command::LoadRelease => Lane::Release,
             Command::UploadMedia { .. } => Lane::Upload,
             Command::LoadMedia { url } => Lane::Media(url.clone()),
             Command::LoadSecrets | Command::SetSecret { .. } => Lane::Secrets,
@@ -832,9 +836,26 @@ async fn perform(
             let seen = match hub.look(&request).await {
                 Err(Error::Unauthorized) => return Err(Error::Unauthorized),
                 // Said where the answer would show, not in a passing notice.
-                seen => seen.map_err(|error| why_unseen(&error)),
+                seen => seen.map_err(|error| why_unanswered(&error)),
             };
             emit(Message::Looked { request, seen });
+        }
+        Command::Tell(request) => match hub.command_host(&request).await {
+            // How it goes on comes with the status.
+            Ok(Commanded::Accepted) => {}
+            Ok(Commanded::Busy) => emit(Message::Failed(text::HOST_BUSY.get().to_owned())),
+            Err(Error::Unauthorized) => return Err(Error::Unauthorized),
+            Err(error) => emit(Message::Failed(text::failed(
+                text::DO_COMMAND_HOST.get(),
+                &why_unanswered(&error),
+            ))),
+        },
+        Command::LoadRelease => {
+            let release = Releases::default().latest().await;
+            emit(Message::Release(release.map_err(|error| match error {
+                Error::Offline => text::WHY_GITHUB_OFFLINE.get().to_owned(),
+                error => why(&error),
+            })));
         }
         Command::UploadMedia { name, bytes } => {
             let url = hub.upload_media(content_type(&name), bytes).await?;
@@ -919,6 +940,8 @@ fn action(command: &Command) -> &'static str {
         Command::DeleteProject { .. } => text::DO_DELETE_PROJECT.get(),
         Command::ListFiles { .. } => text::DO_LIST_FILES.get(),
         Command::ReadFile { .. } | Command::Look(_) => text::DO_READ_FILE.get(),
+        Command::Tell(_) => text::DO_COMMAND_HOST.get(),
+        Command::LoadRelease => text::DO_CHECK_VERSION.get(),
         Command::UploadMedia { .. } => text::DO_UPLOAD.get(),
         Command::LoadMedia { .. } => text::DO_LOAD_MEDIA.get(),
         Command::LoadSecrets => text::DO_LOAD_SECRETS.get(),
@@ -933,8 +956,8 @@ fn action(command: &Command) -> &'static str {
     }
 }
 
-/// Why a machine did not say what is in a workspace.
-fn why_unseen(error: &Error) -> String {
+/// Why a machine did not answer a look or a command.
+fn why_unanswered(error: &Error) -> String {
     let code = match error {
         Error::Api { code, .. } => code.as_str(),
         _ => "",
@@ -942,7 +965,7 @@ fn why_unseen(error: &Error) -> String {
     match code {
         "host_offline" => text::HOST_AWAY.get().to_owned(),
         "host_silent" => text::HOST_SILENT.get().to_owned(),
-        // A Worker from before there were looks.
+        // A Worker from before there were looks, or commands.
         "not_found" => text::HUB_TOO_OLD.get().to_owned(),
         _ => why(error),
     }

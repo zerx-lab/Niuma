@@ -57,6 +57,7 @@ pub fn host_view(ctx: &Ctx, settings: &Settings) -> HostView {
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        upkeep: Some(ctx.upkeep.view()),
         caps,
         load: ctx.governor.sample(),
         running: ctx.runs.running(),
@@ -89,16 +90,38 @@ pub fn hosts(store: &Store) -> Vec<HostView> {
     hosts
 }
 
-pub async fn heartbeat(ctx: &Arc<Ctx>) -> Result<()> {
+/// This machine's file and what it says now.
+fn own_file(ctx: &Ctx) -> Result<(String, String)> {
     let view = host_view(ctx, &ctx.settings());
     let path = format!("fleet/hosts/{}.json", view.name);
     let mut text = serde_json::to_string_pretty(&view)?;
     text.push('\n');
+    Ok((path, text))
+}
+
+pub async fn heartbeat(ctx: &Arc<Ctx>) -> Result<()> {
+    let (path, text) = own_file(ctx)?;
     ctx.edit("heartbeat", |store| {
         store.write(&path, &text)?;
         Ok(((), Vec::new()))
     })
     .await?;
+    Ok(())
+}
+
+/// A heartbeat the owner waits for: it goes up at once, not when the next one
+/// is due, and the primary publishes it before its loop may end.
+pub async fn report(ctx: &Arc<Ctx>) -> Result<()> {
+    let (path, text) = own_file(ctx)?;
+    ctx.claim("upkeep", |store| {
+        store.write(&path, &text)?;
+        Ok(Some(()))
+    })
+    .await?;
+    if ctx.local.primary {
+        let now = ctx.now();
+        send(ctx, now, build(ctx, now)?).await?;
+    }
     Ok(())
 }
 
@@ -122,6 +145,10 @@ pub async fn publish(ctx: &Arc<Ctx>) -> Result<()> {
             return Ok(());
         }
     }
+    send(ctx, now, status).await
+}
+
+async fn send(ctx: &Ctx, now: Timestamp, status: Status) -> Result<()> {
     ctx.hub.put_state(&status).await?;
     queue::save_local(ctx, SENT, &Sent { at: now, status })
 }
@@ -136,6 +163,7 @@ fn same(a: &Status, b: &Status) -> bool {
             os,
             arch,
             version,
+            upkeep,
             caps,
             load: _,
             running,
@@ -149,6 +177,7 @@ fn same(a: &Status, b: &Status) -> bool {
             && *os == b.os
             && *arch == b.arch
             && *version == b.version
+            && *upkeep == b.upkeep
             && *caps == b.caps
             && *running == b.running
             && *max_parallel == b.max_parallel

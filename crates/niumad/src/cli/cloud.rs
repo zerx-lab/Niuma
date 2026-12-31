@@ -1,5 +1,6 @@
 //! `niumad cloud deploy`: the Worker's sources, which `niumad` carries,
-//! deployed into the owner's Cloudflare account with wrangler.
+//! deployed into the owner's Cloudflare account with wrangler. After an update
+//! the primary's daemon does that itself when the sources are others.
 
 use std::{
     collections::BTreeSet,
@@ -7,6 +8,7 @@ use std::{
     io::{BufRead as _, BufReader, Write as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
     time::Duration,
 };
 
@@ -14,11 +16,19 @@ use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use include_dir::{Dir, include_dir};
 use niuma_acp::catalog;
-use niuma_hub::Hub;
+use niuma_core::model::Upkeep;
+use niuma_hub::{Hub, newer};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{ask, default_caps, machine_name};
-use crate::home::{Home, Local};
+use crate::{
+    ctx::Ctx,
+    home::{Home, Local, write_atomic},
+    sync::sha,
+    tasks::tr,
+    upkeep::{self, output},
+};
 
 static SOURCES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../cloud/src");
 const FILES: [(&str, &str); 4] = [
@@ -51,6 +61,163 @@ const FILES: [(&str, &str); 4] = [
 /// How long a new secret may take to reach the Worker.
 const READY_TRIES: u32 = 30;
 const READY_GAP: Duration = Duration::from_secs(2);
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// What this machine deployed last, in `~/.niuma`.
+const DEPLOYED: &str = "worker.json";
+/// For each step the daemon has wrangler do.
+const STEP_LIMIT: Duration = Duration::from_secs(300);
+/// How often the daemon looks whether a failed deploy was made up for by hand.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+/// The Worker this machine deployed last. Without it the daemon deploys none:
+/// the Worker may be someone else's to update.
+#[derive(Serialize, Deserialize)]
+struct Deployed {
+    hub: String,
+    /// Of the sources.
+    digest: String,
+    /// The `niumad` that carried them.
+    version: String,
+}
+
+impl Deployed {
+    fn load(home: &Home) -> Result<Option<Self>> {
+        match fs::read(home.path(DEPLOYED)) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The sources in this program are now what runs at `hub`.
+    fn record(home: &Home, hub: &str) -> Result<()> {
+        let deployed = Self {
+            hub: hub.to_owned(),
+            digest: digest(),
+            version: VERSION.to_owned(),
+        };
+        write_atomic(&home.path(DEPLOYED), &serde_json::to_vec_pretty(&deployed)?)?;
+        Ok(())
+    }
+
+    /// Whether the program of `version` carries newer sources for `hub`. An
+    /// older program never takes the Worker back.
+    fn outdated(&self, hub: &str, digest: &str, version: &str) -> bool {
+        self.hub == hub && self.digest != digest && newer(version, &self.version)
+    }
+}
+
+/// Of the Worker's sources in this program.
+fn digest() -> String {
+    let mut files: Vec<(&str, &[u8])> = SOURCES
+        .files()
+        .filter_map(|file| Some((file.path().to_str()?, file.contents())))
+        .chain(FILES.map(|(name, text)| (name, text.as_bytes())))
+        .collect();
+    files.sort_unstable();
+    let mut all = Vec::new();
+    for (name, contents) in files {
+        all.extend_from_slice(format!("{name}\0{}\0", contents.len()).as_bytes());
+        all.extend_from_slice(contents);
+    }
+    sha(&all)
+}
+
+fn due(ctx: &Ctx) -> Result<bool> {
+    let deployed = Deployed::load(&ctx.home)?;
+    Ok(deployed.is_some_and(|last| last.outdated(&ctx.local.hub, &digest(), VERSION)))
+}
+
+/// Deploys the Worker of an updated `niumad`, once this version has reached the
+/// hub and so stays. A failed deploy is tried again when the daemon starts.
+pub(super) async fn keep_current(ctx: Arc<Ctx>) {
+    ctx.upkeep.until_connected().await;
+    match due(&ctx) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(error) => {
+            tracing::warn!("cannot tell which Worker is deployed: {error:#}");
+            return;
+        }
+    }
+    // A restart that is under way comes back here.
+    if !ctx.upkeep.begin(Upkeep::Deploying) {
+        return;
+    }
+    tracing::info!("deploying the Worker of {VERSION}");
+    upkeep::report(&ctx).await;
+    match upgrade(&ctx).await {
+        Ok(()) => {
+            tracing::info!("deployed the Worker");
+            ctx.upkeep.set(Upkeep::Ready);
+        }
+        Err(error) => {
+            tracing::warn!("cannot deploy the Worker: {error:#}");
+            // Wrangler's own words are long; they are in the log.
+            let message = error.to_string();
+            ctx.upkeep.set(Upkeep::DeployFailed { message });
+        }
+    }
+    upkeep::report(&ctx).await;
+    while matches!(ctx.upkeep.view(), Upkeep::DeployFailed { .. }) {
+        tokio::time::sleep(LOOK_AGAIN).await;
+        if matches!(due(&ctx), Ok(false)) && ctx.upkeep.deployed_by_hand() {
+            upkeep::report(&ctx).await;
+        }
+    }
+}
+
+/// Replaces the code of the Worker that is there. Its secrets stay, and
+/// nothing is asked: the daemon has no terminal.
+async fn upgrade(ctx: &Ctx) -> Result<()> {
+    let settings = ctx.settings();
+    let dir = unpack(&ctx.home)?;
+    let (install, wrangler) = Wrangler::find(&dir)?;
+    output(install.into(), STEP_LIMIT).await.with_context(|| {
+        tr!(
+            settings,
+            "装不上 Worker 的依赖",
+            "cannot install the Worker's dependencies"
+        )
+    })?;
+    let run = |args: &[&str]| output(wrangler.command(args).into(), STEP_LIMIT);
+    run(&["whoami", "--json"]).await.with_context(|| {
+        tr!(
+            settings,
+            "没有登录 Cloudflare",
+            "not signed in to Cloudflare"
+        )
+    })?;
+    // Deploying to an account without the Worker would make a second one.
+    let missing = || {
+        tr!(
+            settings,
+            "登录的 Cloudflare 账号里找不到这个 Worker",
+            "the Cloudflare account signed in to does not have this Worker"
+        )
+    };
+    let secrets = run(SECRET_LIST).await.with_context(missing)?;
+    ensure!(secret_names(&secrets)?.contains("HUB_TOKEN"), missing());
+    let said = run(&["deploy"])
+        .await
+        .with_context(|| tr!(settings, "wrangler deploy 失败", "wrangler deploy failed"))?;
+    let hub = &ctx.local.hub;
+    if let Some(url) = deploy_url(&said)
+        && hub.ends_with(".workers.dev")
+    {
+        ensure!(
+            url == *hub,
+            tr!(
+                settings,
+                "部署到了另一个 Worker：{}",
+                "another Worker was deployed: {}",
+                url
+            )
+        );
+    }
+    wait_ready(&ctx.local).await?;
+    Deployed::record(&ctx.home, hub)
+}
 
 pub(super) struct Deploy {
     /// Who may sign in.
@@ -135,6 +302,7 @@ pub(super) async fn deploy(home: &Home, options: &Deploy) -> Result<Local> {
     // deploys again.
     wrangler.put_secret("HUB_TOKEN", &local.token)?;
     wait_ready(&local).await?;
+    Deployed::record(home, &local.hub)?;
     println!("Worker 就绪：{}", local.hub);
     if options.smtp.is_none() && !secrets.contains("HUB_SMTP") {
         println!("没有配邮件发送，登录验证码在本机用 niumad login 拿。");
@@ -182,6 +350,20 @@ fn unpack(home: &Home) -> Result<PathBuf> {
     Ok(dir)
 }
 
+const SECRET_LIST: &[&str] = &["secret", "list", "--format", "json"];
+
+/// The names in what [`SECRET_LIST`] prints.
+fn secret_names(text: &str) -> Result<BTreeSet<String>> {
+    // Wrangler may print notices before the list.
+    let start = text.find('[').unwrap_or(0);
+    let list: Vec<Value> =
+        serde_json::from_str(&text[start..]).context("看不懂 wrangler secret list 的输出")?;
+    Ok(list
+        .iter()
+        .filter_map(|secret| secret["name"].as_str().map(str::to_owned))
+        .collect())
+}
+
 /// The wrangler of the unpacked folder.
 struct Wrangler {
     program: PathBuf,
@@ -191,9 +373,20 @@ struct Wrangler {
 }
 
 impl Wrangler {
-    /// Installs the Worker's dependencies with bun, else npm.
+    /// Installs the Worker's dependencies.
     fn install(dir: &Path) -> Result<Self> {
         println!("安装 Worker 的依赖…");
+        let (mut install, wrangler) = Self::find(dir)?;
+        let status = install
+            .status()
+            .with_context(|| format!("运行不了 {}", install.get_program().display()))?;
+        ensure!(status.success(), "安装依赖失败，见上面的输出");
+        Ok(wrangler)
+    }
+
+    /// The command that installs the Worker's dependencies, with bun or else
+    /// npm, and the wrangler that is there after it.
+    fn find(dir: &Path) -> Result<(Command, Self)> {
         let find =
             |name: &str, windows: &str| catalog::locate(if cfg!(windows) { windows } else { name });
         let (program, args, wrangler): (_, &[&str], _) = match find("bun", "bun.exe") {
@@ -204,14 +397,12 @@ impl Wrangler {
                 (npm, &["install", "--no-audit", "--no-fund"], None)
             }
         };
-        let status = Command::new(&program)
+        let mut install = Command::new(program);
+        install
             .args(args)
             .current_dir(dir)
-            .env("PATH", catalog::service_path())
-            .status()
-            .with_context(|| format!("运行不了 {}", program.display()))?;
-        ensure!(status.success(), "安装依赖失败，见上面的输出");
-        Ok(match wrangler {
+            .env("PATH", catalog::service_path());
+        let wrangler = match wrangler {
             Some(bun) => Self {
                 program: bun,
                 prefix: &["run", "wrangler"],
@@ -229,7 +420,8 @@ impl Wrangler {
                     dir: dir.to_owned(),
                 }
             }
-        })
+        };
+        Ok((install, wrangler))
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -277,20 +469,12 @@ impl Wrangler {
 
     fn secret_names(&self) -> Result<BTreeSet<String>> {
         let output = self
-            .command(&["secret", "list", "--format", "json"])
+            .command(SECRET_LIST)
             .stdin(Stdio::null())
             .stderr(Stdio::inherit())
             .output()?;
         ensure!(output.status.success(), "wrangler secret list 失败");
-        let text = String::from_utf8_lossy(&output.stdout);
-        // Wrangler may print notices before the list.
-        let start = text.find('[').unwrap_or(0);
-        let list: Vec<Value> =
-            serde_json::from_str(&text[start..]).context("看不懂 wrangler secret list 的输出")?;
-        Ok(list
-            .iter()
-            .filter_map(|secret| secret["name"].as_str().map(str::to_owned))
-            .collect())
+        secret_names(&String::from_utf8_lossy(&output.stdout))
     }
 
     /// The value goes through stdin, never through arguments.
@@ -345,6 +529,21 @@ pub(super) fn local_dev(home: &Home) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_newer_program_replaces_the_worker_it_deployed() {
+        let last = Deployed {
+            hub: "https://niuma.a.workers.dev".to_owned(),
+            digest: "old".to_owned(),
+            version: "0.2.0".to_owned(),
+        };
+        let hub = last.hub.as_str();
+        assert!(last.outdated(hub, "new", "0.3.0"));
+        assert!(!last.outdated(hub, "old", "0.3.0"));
+        assert!(!last.outdated(hub, "new", "0.2.0"));
+        assert!(!last.outdated(hub, "new", "0.1.0"));
+        assert!(!last.outdated("https://niuma.b.workers.dev", "new", "0.3.0"));
+    }
 
     #[test]
     fn url_of_wrangler_output() {

@@ -4,8 +4,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use jiff::Timestamp;
 use niuma_core::model::{
-    DeliveryOutcome, DeliveryView, Hook, HookCreated, HubEvent, InboxItem, LookRequest, NewMessage,
-    Op, Project, Seen, Settings, Status, TaskDetail, TaskState, TaskView,
+    CommandRequest, Commanded, DeliveryOutcome, DeliveryView, Hook, HookCreated, HubEvent,
+    InboxItem, LookRequest, NewMessage, Op, Project, Seen, Settings, Status, TaskDetail, TaskState,
+    TaskView,
 };
 use reqwest::{
     Method, RequestBuilder,
@@ -263,6 +264,33 @@ fn segment(text: &str) -> String {
     out
 }
 
+/// Whether the address is this machine's own.
+pub(crate) fn is_local(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host == "localhost"
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    })
+}
+
+/// What every HTTP client here starts from. A `local` server, such as a
+/// Worker under `wrangler dev`, is never reached through a proxy.
+pub(crate) fn client(local: bool) -> reqwest::ClientBuilder {
+    let mut http = reqwest::Client::builder();
+    // Android's own check takes certificates without an OCSP address, such
+    // as Let's Encrypt's, for revoked (rustls/rustls-platform-verifier#221).
+    #[cfg(target_os = "android")]
+    {
+        http = http.tls_backend_preconfigured(rustls::ClientConfig::clone(&crate::stream::TLS));
+    }
+    if local {
+        http = http.no_proxy();
+    }
+    http
+}
+
 impl Hub {
     /// `url` is the Worker's address; `token` is a machine or session token.
     /// An address that cannot be used shows as [`Error::Offline`].
@@ -276,27 +304,8 @@ impl Hub {
     /// [`new`](Self::new) with the streams' proxy rules given.
     pub(crate) fn routed(url: &str, token: Option<String>, matcher: &Matcher) -> Self {
         let parsed = reqwest::Url::parse(url).ok();
-        let mut http = reqwest::Client::builder().timeout(TIMEOUT);
-        // Android's own check takes certificates without an OCSP address, such
-        // as Let's Encrypt's, for revoked (rustls/rustls-platform-verifier#221).
-        #[cfg(target_os = "android")]
-        {
-            http = http.tls_backend_preconfigured(rustls::ClientConfig::clone(&crate::stream::TLS));
-        }
-        // A Worker under `wrangler dev` is never reached through a proxy.
-        let local = parsed
-            .as_ref()
-            .and_then(|url| url.host_str())
-            .is_some_and(|host| {
-                host == "localhost"
-                    || host
-                        .trim_matches(['[', ']'])
-                        .parse::<IpAddr>()
-                        .is_ok_and(|ip| ip.is_loopback())
-            });
-        if local {
-            http = http.no_proxy();
-        }
+        let local = parsed.as_ref().is_some_and(is_local);
+        let http = client(local).timeout(TIMEOUT);
         let base = parsed
             .as_ref()
             .map_or(url, reqwest::Url::as_str)
@@ -470,6 +479,12 @@ impl Hub {
         self.json(self.post("/api/look").json(request)).await
     }
 
+    /// Has a machine update or restart its `niumad`.
+    pub async fn command_host(&self, request: &CommandRequest) -> Result<Commanded> {
+        self.json(self.post("/api/hosts/command").json(request))
+            .await
+    }
+
     pub async fn settings(&self) -> Result<Settings> {
         self.json(self.get("/api/settings")).await
     }
@@ -623,6 +638,12 @@ impl Hub {
     pub async fn answer_look(&self, id: &str, seen: &Seen) -> Result<()> {
         let path = format!("/api/host/looks/{}", segment(id));
         self.done(self.post(&path).json(seen)).await
+    }
+
+    /// Answers the command `id` of an owner.
+    pub async fn answer_command(&self, id: &str, answer: Commanded) -> Result<()> {
+        let path = format!("/api/host/looks/{}", segment(id));
+        self.done(self.post(&path).json(&answer)).await
     }
 
     pub async fn put_state(&self, status: &Status) -> Result<()> {

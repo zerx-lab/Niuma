@@ -1,12 +1,17 @@
 //! The machines of the team: whether each is there, its load, the runtimes
 //! and accounts on it, what it runs, and how to add another.
 
+use std::{cell::Cell, rc::Rc};
+
 use brayer::{
     icons::Icon,
     ui::{Document, NodeId, Tag},
 };
 use jiff::{Timestamp, tz::TimeZone};
-use niuma_core::{AccountState, AccountView, HostView, RuntimeView, TaskView};
+use niuma_core::{
+    AccountState, AccountView, CommandRequest, HostCommand, HostView, RuntimeView, TaskView, Upkeep,
+};
+use niuma_hub::newer;
 
 use super::{
     Ctx, View,
@@ -14,8 +19,8 @@ use super::{
     tasks::TaskRow,
 };
 use crate::{
-    shell::Link,
-    state::Changes,
+    shell::{Intent, Link},
+    state::{Changes, Command},
     text,
     ui::{
         Header, Keyed, Shown, StateView, element, page_header, relative_time, seconds_since,
@@ -74,8 +79,25 @@ pub fn account_state(held: &AccountView, now: Timestamp, zone: &TimeZone) -> Str
     }
 }
 
+/// What the owner can have a machine do now.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Offer {
+    /// The version to update to.
+    update: Option<String>,
+    restart: bool,
+}
+
+/// What a restart does to the machine's tasks now.
+#[derive(Clone, Copy, Default)]
+struct Interrupts {
+    running: usize,
+    /// They go on after the rest only.
+    resting: bool,
+}
+
 /// The nodes of one machine's card that change.
 struct Card {
+    name: String,
     primary: NodeId,
     state: NodeId,
     state_text: NodeId,
@@ -83,6 +105,9 @@ struct Card {
     load: NodeId,
     /// Tasks, CPU, memory and disk.
     values: [NodeId; 4],
+    version: form::VersionRow,
+    offer: Offer,
+    interrupts: Rc<Cell<Interrupts>>,
     runtimes: NodeId,
     accounts: NodeId,
     tasks: NodeId,
@@ -117,6 +142,7 @@ impl Card {
             text_element(doc, cell, Tag::Span, "host-stat-label", label.get());
             element(doc, cell, Tag::Span, "host-stat-value")
         });
+        let version = form::version_row(doc, node, &format!("host-version-{name}"), "niumad");
         let line = |doc: &mut Document, label: &str| {
             let row = element(doc, node, Tag::Div, "frm-row");
             text_element(doc, row, Tag::Span, "frm-label", label);
@@ -131,6 +157,10 @@ impl Card {
         (
             node,
             Self {
+                name: name.to_owned(),
+                version,
+                offer: Offer::default(),
+                interrupts: Rc::default(),
                 primary,
                 state,
                 state_text,
@@ -163,14 +193,12 @@ impl Card {
         health.paint(doc, self.state);
         doc.set_text(self.state_text, &state);
 
-        let mut about = vec![
-            format!("{} {}", host.os, host.arch),
-            format!("niumad {}", host.version),
-        ];
+        let mut about = vec![format!("{} {}", host.os, host.arch)];
         if !host.caps.is_empty() {
             about.push(text::list(&host.caps));
         }
         doc.set_text(self.about, &about.join(" · "));
+        self.upkeep(doc, ctx, link, host, online);
         let load = &host.load;
         for (node, value) in self.values.into_iter().zip([
             format!("{}/{}", host.running.len(), host.max_parallel),
@@ -225,6 +253,110 @@ impl Card {
             |task| &task.id,
             |doc, task| TaskRow::build(doc, link, &task.id),
             |doc, _, row, task| row.update(doc, ctx, task, true),
+        );
+    }
+}
+
+impl Card {
+    /// The machine's version, an update or restart under way, and the buttons
+    /// that start one.
+    fn upkeep(
+        &mut self,
+        doc: &mut Document,
+        ctx: &Ctx,
+        link: &Link,
+        host: &HostView,
+        online: bool,
+    ) {
+        self.interrupts.set(Interrupts {
+            running: host.running.len(),
+            resting: ctx.store.status.rest.resting,
+        });
+        let known = match &ctx.store.release {
+            Some(Ok(Some(release))) => Some(&release.version),
+            _ => None,
+        };
+        let update = known.filter(|latest| newer(latest, &host.version));
+        let remark = match &host.upkeep {
+            None => Some(text::HOST_NO_UPKEEP.get().to_owned()),
+            Some(Upkeep::Updating) => Some(text::HOST_UPDATING.get().to_owned()),
+            Some(Upkeep::Restarting) => Some(text::HOST_RESTARTING.get().to_owned()),
+            Some(Upkeep::Failed { message }) => {
+                Some(text::failed(text::DO_UPDATE_HOST.get(), message))
+            }
+            Some(Upkeep::Deploying) => Some(text::HOST_DEPLOYING.get().to_owned()),
+            Some(Upkeep::DeployFailed { message }) => Some(text::host_deploy_failed(message)),
+            Some(Upkeep::Ready) => match (update, known) {
+                (Some(latest), _) => Some(text::version_offered(latest)),
+                (None, Some(_)) => Some(text::VERSION_LATEST.get().to_owned()),
+                (None, None) => None,
+            },
+        };
+        let words = remark.map_or_else(
+            || host.version.clone(),
+            |remark| text::version(&host.version, &remark),
+        );
+        doc.set_text(self.version.words, &words);
+        let failed = matches!(
+            host.upkeep,
+            Some(Upkeep::Failed { .. } | Upkeep::DeployFailed { .. })
+        );
+        doc.toggle_class(self.version.words, "bad", failed);
+
+        let idle = failed || host.upkeep == Some(Upkeep::Ready);
+        let offer = if online && idle {
+            Offer {
+                update: update.cloned(),
+                restart: true,
+            }
+        } else {
+            Offer::default()
+        };
+        if offer == self.offer {
+            return;
+        }
+        self.version.clear(doc);
+        if let Some(latest) = &offer.update {
+            let title = text::host_update_to(&self.name, latest);
+            self.button(doc, link, HostCommand::Update, title);
+        }
+        if offer.restart {
+            let title = text::host_restart(&self.name);
+            self.button(doc, link, HostCommand::Restart, title);
+        }
+        self.offer = offer;
+    }
+
+    /// A button that asks, with `title`, before it sends the command.
+    fn button(&self, doc: &mut Document, link: &Link, command: HostCommand, title: String) {
+        let (id, verb) = match command {
+            HostCommand::Update => ("update", text::HOST_UPDATE),
+            HostCommand::Restart => ("restart", text::HOST_RESTART),
+        };
+        let (link, host) = (link.clone(), self.name.clone());
+        let interrupts = Rc::clone(&self.interrupts);
+        form::button(
+            doc,
+            self.version.actions,
+            &format!("host-{id}-{host}", host = self.name),
+            verb.get(),
+            move |doc| {
+                let Interrupts { running, resting } = interrupts.get();
+                let (link, host) = (link.clone(), host.clone());
+                form::confirm(
+                    doc,
+                    &title,
+                    &text::host_interrupts(running, resting),
+                    verb.get(),
+                    move |doc| {
+                        let request = CommandRequest {
+                            host: host.clone(),
+                            command,
+                        };
+                        link.send(doc, Intent::Ask(Box::new(Command::Tell(request))));
+                    },
+                );
+            },
         );
     }
 }
@@ -336,7 +468,8 @@ impl View for Hosts {
             return;
         }
         // A page opened later is first updated with no changes.
-        if self.painted && !changes.any(Changes::STATUS | Changes::CLOCK | Changes::SETTINGS) {
+        let shown = Changes::STATUS | Changes::CLOCK | Changes::SETTINGS | Changes::RELEASE;
+        if self.painted && !changes.any(shown) {
             return;
         }
         self.painted = true;

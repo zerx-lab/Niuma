@@ -335,6 +335,40 @@ describe("looking into a workspace", () => {
   });
 });
 
+describe("updating and restarting a machine", () => {
+  const ask = { host: "a", command: "update" };
+
+  test("only the machine named is told, and its answer comes back", async () => {
+    const world = new World();
+    const session = await world.session();
+    const [host, other] = [await world.connect("host", MACHINE), await world.connect("host", MACHINE, "b")];
+
+    const waiting = world.call("POST", "/api/hosts/command", { token: session, body: ask });
+    const [frame] = (await host.next()) as { id: string }[];
+    expect(other.take()).toEqual([]);
+    expect(frame).toEqual({ type: "command", id: frame.id, command: "update" } as never);
+    await world.machine("POST", `/api/host/looks/${frame.id}`, { type: "accepted" });
+    expect(await waiting).toMatchObject({ status: 200, body: { type: "accepted" } });
+  });
+
+  test("a machine that is away is not told later", async () => {
+    const world = new World();
+    const session = await world.session();
+    expect(await world.call("POST", "/api/hosts/command", { token: session, body: ask })).toMatchObject({
+      status: 503,
+      body: { error: "host_offline" },
+    });
+    expect((await world.connect("host", MACHINE)).take()).toEqual([]);
+  });
+
+  test("only the owner commands, and nothing but an update or a restart", async () => {
+    const world = new World();
+    expect((await world.machine("POST", "/api/hosts/command", ask)).status).toBe(403);
+    const body = { ...ask, command: "rm" };
+    expect((await world.call("POST", "/api/hosts/command", { token: await world.session(), body })).status).toBe(400);
+  });
+});
+
 describe("watching", () => {
   test("machines hear of the watched set when it changes, and live frames go to watchers only", async () => {
     const world = new World();

@@ -5,6 +5,7 @@ import {
   ANSWERED_BY,
   EVENT_KINDS,
   PRIORITIES,
+  type HostCommand,
   type HubEvent,
   type Look,
   type NewMessage,
@@ -43,6 +44,11 @@ export function look(value: unknown): Look {
   if (type === "workspace") return { type };
   if (type === "folder" || type === "file") return { type, path: string(path, "path") };
   throw bad("a look is at a workspace, a folder or a file");
+}
+
+export function hostCommand(value: unknown): HostCommand {
+  if (value === "update" || value === "restart") return value;
+  throw bad("a machine can be told to update or to restart");
 }
 
 export function flag(value: unknown, what: string, fallback = false): boolean {

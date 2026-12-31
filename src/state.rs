@@ -16,9 +16,11 @@ use std::{
 use brayer::window::Wake;
 use jiff::{Timestamp, tz::TimeZone};
 use niuma_core::{
-    DecisionView, DeliveryView, EventKind, Hook, HookCreated, HubEvent, LiveEntry, LiveFrame,
-    LookRequest, NewMessage, Op, Project, Seen, Settings, Status, TaskDetail, TaskState, TaskView,
+    CommandRequest, DecisionView, DeliveryView, EventKind, Hook, HookCreated, HubEvent, LiveEntry,
+    LiveFrame, LookRequest, NewMessage, Op, Project, Seen, Settings, Status, TaskDetail, TaskState,
+    TaskView,
 };
+use niuma_hub::Release;
 
 /// What the app asks of the hub: one variant per client route of the Worker,
 /// and the frames a client sends over `/api/stream`. The answers come back as
@@ -70,6 +72,10 @@ pub enum Command {
     ReadFile { path: String },
     /// `POST /api/look`: reads a task's workspace on its machine.
     Look(LookRequest),
+    /// `POST /api/hosts/command`: updates or restarts a machine's `niumad`.
+    Tell(CommandRequest),
+    /// Asks GitHub, not the hub, for the latest release.
+    LoadRelease,
     /// `POST /api/media`
     UploadMedia { name: String, bytes: Vec<u8> },
     /// `GET /media/<id>`
@@ -157,6 +163,8 @@ pub enum Message {
         request: LookRequest,
         seen: Result<Seen, String>,
     },
+    /// The latest release, none before the first, or why it is not known.
+    Release(Result<Option<Release>, String>),
     MediaUploaded {
         name: String,
         url: String,
@@ -257,6 +265,7 @@ impl Changes {
     /// Time passed; relative times are stale.
     pub const CLOCK: Self = Self(1 << 14);
     pub const WORKSPACE: Self = Self(1 << 15);
+    pub const RELEASE: Self = Self(1 << 16);
 
     pub const fn any(self, of: Self) -> bool {
         self.0 & of.0 != 0
@@ -323,6 +332,8 @@ pub struct Store {
     pub documents: BTreeMap<String, String>,
     /// The last answers about tasks' workspaces.
     pub looks: BTreeMap<LookRequest, Result<Seen, String>>,
+    /// What GitHub last said of the latest release; none until it is asked.
+    pub release: Option<Result<Option<Release>, String>>,
     pub media: BTreeMap<String, Vec<u8>>,
     /// Uploaded files: name and URL, in the order they arrived.
     pub uploads: Vec<(String, String)>,
@@ -464,6 +475,10 @@ impl Store {
             Message::Looked { request, seen } => {
                 self.looks.insert(request, seen);
                 Changes::WORKSPACE
+            }
+            Message::Release(release) => {
+                self.release = Some(release);
+                Changes::RELEASE
             }
             Message::MediaUploaded { name, url } => {
                 self.uploads.push((name, url));

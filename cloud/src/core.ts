@@ -14,7 +14,7 @@ import {
   type Mailer,
 } from "./auth";
 import { latestOnly, Meter } from "./budget";
-import { filled, hubEvent, isObject, look, newMessage, object, op, optional } from "./check";
+import { filled, hostCommand, hubEvent, isObject, look, newMessage, object, op, optional } from "./check";
 import { eventByClient, feed, hasEvent, initFeed, insertEvent, pruneFeed, refProject } from "./feed";
 import {
   applyCommit,
@@ -105,7 +105,7 @@ const OFFLINE_NOTICE_EVERY = 10 * 60_000;
 const HOT_EVERY = 5 * 60_000;
 const INBOX_PAGE = 50;
 const EVENT_BATCH = 200;
-/** A machine that has not answered a look by then does not, as one older than looks. */
+/** A machine that has not answered a look or a command by then does not, as one older than them. */
 const LOOK_TIMEOUT = 20_000;
 const HOST_HEADER = "x-niuma-host";
 
@@ -170,7 +170,7 @@ export class Core {
   private primarySavedAt = 0;
   private statusSavedAt = 0;
   private statusShape = "";
-  /** The looks at a workspace a machine has not answered yet. */
+  /** The looks and commands a machine has not answered yet. */
   private readonly looks = new Map<string, (answer: Response) => void>();
 
   constructor(private readonly runtime: Runtime) {
@@ -402,6 +402,7 @@ export class Core {
       },
     ],
     "POST /api/look": ["client", ({ request }) => this.look(request)],
+    "POST /api/hosts/command": ["client", ({ request }) => this.command(request)],
     "POST /api/host/looks/*": [
       "machine",
       async ({ request, id }) => {
@@ -730,16 +731,22 @@ export class Core {
     return json({});
   }
 
-  /** Asks a machine over its socket; it answers with a request of its own. Nothing of it is stored. */
   private async look(request: Request): Promise<Response> {
     const body = object(await readJson(request), "the body");
-    const host = filled(body.host, "host");
-    const frame: HostFrame = {
-      type: "look",
-      id: crypto.randomUUID(),
-      task: filled(body.task, "task"),
-      look: look(body.look),
-    };
+    const id = crypto.randomUUID();
+    const task = filled(body.task, "task");
+    return this.ask(filled(body.host, "host"), { type: "look", id, task, look: look(body.look) });
+  }
+
+  /** Has a machine update or restart its daemon. */
+  private async command(request: Request): Promise<Response> {
+    const body = object(await readJson(request), "the body");
+    const id = crypto.randomUUID();
+    return this.ask(filled(body.host, "host"), { type: "command", id, command: hostCommand(body.command) });
+  }
+
+  /** Asks a machine over its socket; it answers with a request of its own. Nothing of it is stored. */
+  private ask(host: string, frame: Extract<HostFrame, { id: string }>): Promise<Response> {
     // A connection that was lost may still be listed next to the new one.
     const peers = this.runtime.sockets("host").filter((peer) => attached(peer).host === host);
     if (!peers.length) throw new HttpError(503, "host_offline", `${host} is not connected`);

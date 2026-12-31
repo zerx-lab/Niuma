@@ -83,7 +83,8 @@ export type HostFrame =
   | { type: "inbox" }
   | { type: "files" }
   | { type: "watch"; tasks: string[] }
-  | { type: "look"; id: string; task: string; look: Look };
+  | { type: "look"; id: string; task: string; look: Look }
+  | { type: "command"; id: string; command: HostCommand };
 
 // workspace.rs; a machine's answer, `Seen`, passes through unread
 
@@ -410,6 +411,17 @@ export interface DecisionView {
   created: Timestamp;
 }
 
+export type Upkeep =
+  | { state: "ready" }
+  | { state: "updating" }
+  | { state: "restarting" }
+  | { state: "failed"; message: string }
+  | { state: "deploying" }
+  | { state: "deploy_failed"; message: string };
+
+/** A machine's answer, `Commanded`, passes through unread. */
+export type HostCommand = "update" | "restart";
+
 export interface HostView {
   name: string;
   primary: boolean;
@@ -417,6 +429,7 @@ export interface HostView {
   os: string;
   arch: string;
   version: string;
+  upkeep?: Upkeep;
   caps: string[];
   load: HostLoad;
   running: string[];

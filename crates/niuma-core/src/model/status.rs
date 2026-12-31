@@ -140,6 +140,9 @@ pub struct HostView {
     pub os: String,
     pub arch: String,
     pub version: String,
+    /// None on a machine whose `niumad` takes no [`HostCommand`] yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upkeep: Option<Upkeep>,
     pub caps: Vec<String>,
     pub load: HostLoad,
     /// Ids of the tasks it runs.
@@ -150,6 +153,51 @@ pub struct HostView {
     pub runtimes: Vec<String>,
     #[serde(default)]
     pub activity: BTreeMap<String, Activity>,
+}
+
+/// Where a machine is with an update or a restart of its `niumad`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Upkeep {
+    #[default]
+    Ready,
+    /// It downloads and checks the new version; tasks go on meanwhile.
+    Updating,
+    /// Its tasks go back to the queue with their sessions, then it starts anew.
+    Restarting,
+    /// The last update did not work, and the version from before runs on.
+    Failed { message: String },
+    /// The primary deploys the Worker its new version carries; tasks go on.
+    Deploying,
+    /// That did not work, and the Worker from before runs on.
+    DeployFailed { message: String },
+}
+
+/// What an owner has a machine do to its own `niumad`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostCommand {
+    /// Install the latest release, then restart.
+    Update,
+    Restart,
+}
+
+/// The body of `POST /api/hosts/command`: the Worker passes it to `host` and
+/// its answer back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandRequest {
+    pub host: String,
+    pub command: HostCommand,
+}
+
+/// A machine's answer to a [`HostCommand`], before it carries it out. How it
+/// goes on is in [`HostView::upkeep`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Commanded {
+    Accepted,
+    /// It is still at an earlier one.
+    Busy,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
