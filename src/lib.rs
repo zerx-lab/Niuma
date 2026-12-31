@@ -9,6 +9,7 @@ mod demo;
 mod feed;
 mod follow;
 mod github;
+mod hostkeys;
 mod hub;
 mod lightbox;
 mod markdown;
@@ -312,7 +313,11 @@ fn window() -> WindowOptions {
     icon = "../assets/icon/niuma",
     window = window,
     value_flags = ["--url"],
-    extensions = [kit::chrome::Chrome, brayer::window::system::Integration],
+    extensions = [
+        kit::chrome::Chrome,
+        brayer::window::system::Integration,
+        hostkeys::HostKeys
+    ],
     goldens = "goldens",
     harness,
     crate = brayer::window,

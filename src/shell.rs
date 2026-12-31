@@ -1943,7 +1943,8 @@ fn shortcuts(doc: &mut Document, link: &Link) {
         let intent = match ev.key {
             Some(Key::Char('d')) if ev.mods.shift => Intent::SplitTile(Axis::Down),
             Some(Key::Char('d')) => Intent::SplitTile(Axis::Across),
-            // With nothing to close beside the page it closes the window.
+            // With nothing to close beside the page it closes the window
+            // (`hostkeys`).
             Some(Key::Char('w')) if closes_tile(doc) => Intent::CloseTile,
             Some(Key::Char('k')) => Intent::Palette,
             Some(Key::Char('n')) => Intent::NewTask(None),
@@ -1962,7 +1963,7 @@ fn shortcuts(doc: &mut Document, link: &Link) {
 }
 
 /// Whether a tile, or GitHub, can close and a page is left.
-fn closes_tile(doc: &Document) -> bool {
+pub fn closes_tile(doc: &Document) -> bool {
     doc.get_element_by_id("app")
         .is_some_and(|app| doc.has_class(app, "many") || doc.has_class(app, "on-github"))
 }

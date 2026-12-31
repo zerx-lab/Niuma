@@ -45,6 +45,10 @@ new one, ⇧⌘D and ⌥ with the button the lower half. ⌘W closes the current
 open. ⌥⌘ with an arrow goes to the tile on that side, and at the right to GitHub. With ⌘ a click on a row or a link
 opens the page in a new tile. The edge between two tiles can be dragged; a double click makes both alike.
 
+⌘Q, ⌘W without a tile to close, and on macOS ⌘H, ⌘M and ⌃⌘F belong to the window. `src/hostkeys.rs` hands them over
+before the document sees them: without a focused text field a document keeps every key that one of its handlers saw,
+prevented or not. On Linux and Windows, Ctrl+Q and Ctrl+W do the same.
+
 A new tile starts on `Page::Pick`, a search over the pages, projects and tasks; what is chosen there, or in the
 sidebar, takes its place. A row of the sidebar can be dragged to an edge of a tile, for a new tile there, or to its
 middle, to open in it. With several tiles, a tile is moved by its bar the same way; in the middle of another the two
