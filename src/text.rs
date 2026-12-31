@@ -14,6 +14,7 @@ use std::{
 };
 
 use niuma_core::Language;
+use stencil_i18n::Locale;
 
 /// The language of one app; true is English.
 #[derive(Clone, Default)]
@@ -45,6 +46,16 @@ pub fn set_language(language: Language) {
     SHARED.with_borrow(|shared| {
         shared.0.store(language == Language::En, Ordering::Relaxed);
     });
+    // The words of the framework's own parts, such as a button's "Copied".
+    stencil_i18n::set_locale(locale());
+}
+
+/// The language of this thread's app, for the framework.
+pub fn locale() -> Locale {
+    match language() {
+        Language::Zh => Locale::parse("zh-Hans").expect("a language tag"),
+        Language::En => Locale::EN,
+    }
 }
 
 /// `format!` in the language of this thread's app.

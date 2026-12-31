@@ -885,6 +885,37 @@ fn connecting() -> VecDeque<Command> {
     ])
 }
 
+/// What the agent says at the end, with one of each kind of block it may use.
+const SUMMARY: &str = "\
+改好了，正在录一段操作视频确认。只重绘**变化的标签**：
+
+```mermaid
+flowchart LR
+  A[拖动标签] --> B{有变化?}
+  B -->|是| C[重绘该标签]
+  B -->|否| D[跳过]
+```
+
+| 场景 | 改前 | 改后 |
+|---|---:|---:|
+| 20 个标签 | 14.2 ms | 1.1 ms |
+| 100 个标签 | 61.0 ms | 1.3 ms |
+
+```rust
+fn drag(&mut self, tab: TabId) {
+    self.repaint(self.dirty(tab));
+}
+```
+
+每帧开销从 $O(n)$ 降到 $O(1)$。
+
+> [!WARNING]
+> 旧主题没有逐个标签的缓存，仍会整条重绘。
+
+- [x] 修改重绘范围
+- [ ] 录操作视频
+";
+
 /// Entry `step` of the transcript of the running task `title`.
 fn entry(step: usize, title: &str, now: Timestamp) -> Option<LiveEntry> {
     let tool = |title: &str, kind: &str, status: ToolStatus, output: &str| LiveBlock::Tool {

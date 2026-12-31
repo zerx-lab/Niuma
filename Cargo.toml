@@ -32,10 +32,19 @@ brayer = { git = "https://github.com/zerx-lab/brayer", tag = "v0.1.1" }
 # Only turns on `brayer::window::system` (notifications, file dialog, links).
 # The rev is the one brayer pins: change them together.
 stencil-window = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037", features = ["system"] }
+# Tern's Markdown (highlighted code, diffs, diagrams, math, callouts) and the
+# logos of the agents, at the same rev for the same reason.
+stencil-i18n = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+stencil-image = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+stencil-media = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+stencil-markdown = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+stencil-markdown-view = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+tern-icons = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
 png = "0.18"
 jiff.workspace = true
 niuma-acp.workspace = true
 niuma-core.workspace = true
+niuma-github.workspace = true
 niuma-hub.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -48,6 +57,13 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-user-notifications = "0.3"
+
+# Tern draws diagrams and code with its own fixes to these; patches do not
+# come along with a dependency.
+[patch.crates-io]
+merman-core = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+merman-render = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
+syntect = { git = "https://github.com/zerx-lab/tern", rev = "b7e4574b8cd7fe9a2624286bd9b53e5aa78d2037" }
 
 [dev-dependencies]
 futures-util = { version = "0.3", features = ["sink"] }

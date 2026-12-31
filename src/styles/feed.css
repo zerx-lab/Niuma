@@ -130,36 +130,23 @@
 .md {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
 	line-height: 1.55;
 	overflow-wrap: anywhere;
 
+	/* the gap is the only room between blocks; the theme sets a document's */
+	> :not(h1, h2, h3, h4, .md),
 	p,
-	ul,
-	ol,
-	blockquote,
-	pre,
-	h1,
-	h2,
-	h3,
-	h4,
-	h5,
-	h6 {
+	blockquote > * {
 		margin: 0;
 	}
 
-	p,
-	li {
-		white-space: pre-wrap;
-	}
-
 	h1,
 	h2,
 	h3,
-	h4,
-	h5,
-	h6 {
+	h4 {
+		margin: 6px 0 0;
 		font-size: 13px;
 		font-weight: 600;
 	}
@@ -172,9 +159,18 @@
 		font-size: 15px;
 	}
 
+	> :first-child {
+		margin-top: 0;
+	}
+
 	ul,
 	ol {
-		padding-left: 20px;
+		margin: 0;
+		padding-inline-start: 20px;
+	}
+
+	li {
+		margin: 2px 0;
 	}
 
 	blockquote {
@@ -186,24 +182,6 @@
 		color: var(--t2);
 	}
 
-	pre {
-		overflow-x: auto;
-		padding: 10px 12px;
-		border: 1px solid var(--l1);
-		border-radius: var(--r-ctl);
-		background: var(--fill-1);
-		font-family: var(--mono);
-		font-size: 12px;
-		line-height: 1.5;
-		white-space: pre;
-	}
-
-	/* The kit dresses every code element as an inline one. */
-	.md-code {
-		padding: 0;
-		background: none;
-	}
-
 	hr {
 		width: 100%;
 		margin: 4px 0;
@@ -211,80 +189,18 @@
 		border-top: 1px solid var(--l2);
 	}
 
-	.md-inline {
-		padding: 1px 4px;
-		border-radius: 4px;
-		background: var(--fill-2);
-		font-family: var(--mono);
-		font-size: 0.9em;
-	}
-
-	.md-link {
+	a {
 		color: var(--accent-ink);
 		text-decoration: underline;
 		cursor: pointer;
 	}
 
-	.md-table {
-		overflow-x: auto;
-	}
-
-	/* Each cell draws its right and bottom line, the table the outer ones that
-	   are left. The last row has no bottom line of its own. */
-	table {
-		border: 1px solid var(--l2);
-		border-width: 1px 0 1px 1px;
-		border-collapse: collapse;
-		font-size: 13px;
-	}
-
-	th,
-	td {
-		padding: 4px 10px;
-		border: 1px solid var(--l2);
-		border-width: 0 1px 1px 0;
-		text-align: left;
-		vertical-align: top;
-	}
-
-	.md-center {
-		text-align: center;
-	}
-
-	.md-right {
-		text-align: right;
-	}
-
-	li.md-task {
-		display: flex;
-		gap: 8px;
-		margin-left: -20px;
-		list-style: none;
-	}
-
-	.md-task-text {
-		min-width: 0;
-	}
-
-	.md-box {
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 14px;
-		height: 14px;
-		margin-top: 3px;
-		border: 1px solid var(--l4);
+	:not(pre) > code {
+		padding: 1px 4px;
 		border-radius: 4px;
-
-		&.done {
-			background: var(--fill-3);
-		}
-
-		svg {
-			width: 11px;
-			height: 11px;
-		}
+		background: var(--fill-2);
+		font-family: var(--mono);
+		font-size: 0.9em;
 	}
 }
 
