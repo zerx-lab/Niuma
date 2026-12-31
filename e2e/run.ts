@@ -5,7 +5,7 @@
 //   bun e2e/run.ts --keep   leaves the temporary folder for a look at it
 //   bun e2e/run.ts --serve  stays up afterwards, so that the app can be opened on it, until Ctrl+C
 import { $, type Subprocess } from "bun";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -101,6 +101,10 @@ const scripts: Record<string, { protocols: string; turns: Json[][] }> = {
   forgets: { protocols: "1", turns: [[{ message: "我好像做完了" }], [done("提醒之后才交结果")]] },
   pushes: { protocols: "2", turns: [[{ permission: { command: "git push origin main" } }, done("推送被拦下")]] },
   slow: { protocols: "2", turns: [[{ message: "开始" }, { sleep_ms: 6000 }, { message: "还在做" }, done("慢任务做完了")]] },
+  // Longer than a daemon that stops waits for a turn.
+  long: { protocols: "2", turns: [[{ message: "开始" }, { sleep_ms: 120_000 }, done("没有被打断")], [done("接着做完了")]] },
+  // The first turn is written when the task is made: it names a time.
+  waits: { protocols: "2", turns: [[done("还没写好")]] },
   brain: {
     protocols: "2",
     turns: [[{ message: JSON.stringify({ calls: [{ tool: "create_task", args: { title: "聊天派的活" } }], reply: "这就安排" }) }]],
@@ -138,7 +142,43 @@ const cli = async (host: string, ...args: string[]) => {
   check(code === 0, `niumad ${args.join(" ")}: ${out}${err}`);
   return out;
 };
-const boot = (host: string) => start([niumad, "run"], { env: envOf(host), log: `${host}.log` });
+const boot = (host: string, env = {}) => start([niumad, "run"], { env: { ...envOf(host), ...env }, log: `${host}.log` });
+
+/** The second machine's own program, which an update replaces. */
+const installed = join(base, "bin", "niumad");
+const releases = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => release(new URL(request.url).pathname) });
+let archive = new Uint8Array();
+let sum = "";
+const [arch, os] = [process.arch === "arm64" ? "aarch64" : "x86_64", process.platform === "darwin" ? "apple-darwin" : "unknown-linux-gnu"];
+const asset = `niumad-${arch}-${os}.tar.gz`;
+const NEXT = "9.8.7";
+
+/** GitHub's answers about the latest release. */
+function release(path: string): Response {
+  if (path === `/${asset}`) return new Response(archive);
+  if (path === "/SHA256SUMS") return new Response(`${sum}  ${asset}\n`);
+  const assets = [asset, "SHA256SUMS"].map((name) => ({ name, browser_download_url: `${releases.url}${name}` }));
+  return Response.json({ tag_name: `v${NEXT}`, html_url: `${releases.url}`, assets });
+}
+
+/** Builds these sources as version `NEXT`, in a workspace that differs in nothing else, and releases that. */
+async function publish() {
+  const next = join(target, "e2e-next");
+  mkdirSync(next, { recursive: true });
+  for (const name of ["crates", "src", "templates", "cloud", "assets"])
+    if (!existsSync(join(next, name))) symlinkSync(join(root, name), join(next, name));
+  const manifest = readFileSync(join(root, "Cargo.toml"), "utf8").replace(/^version = ".*"$/m, `version = "${NEXT}"`);
+  writeFileSync(join(next, "Cargo.toml"), manifest);
+  copyFileSync(join(root, "Cargo.lock"), join(next, "Cargo.lock"));
+  await $`cargo build -p niumad --target-dir ${join(next, "target")}`.cwd(next).quiet();
+  const packed = join(base, asset);
+  await $`tar -czf ${packed} -C ${join(next, "target/debug")} niumad`.quiet();
+  archive = new Uint8Array(readFileSync(packed));
+  sum = new Bun.CryptoHasher("sha256").update(archive).digest("hex");
+}
+
+const hostNamed = async (name: string): Promise<Json> => (await api("GET", "/api/status")).hosts.find((h: Json) => h.name === name);
+const command = (host: string, command: string) => api("POST", "/api/hosts/command", { host, command });
 
 async function world(): Promise<Subprocess> {
   start(
@@ -170,6 +210,8 @@ async function world(): Promise<Subprocess> {
     idle: { ...settings.idle, mode: "off", projects: [] },
     routines: {},
     hosts: { "main-mac": { max_parallel: 4, priority: 0, tags: [] } },
+    // What else this computer does must not hold the tasks back.
+    resources: { mem_min_pct: 0, mem_low_pct: 0, disk_hard_min_gb: 0, load_mid: 1, load_high: 1 },
   });
   for (const [slug, name, repos] of [["demo", "演示", ["zerx-lab/niuma"]], ["other", "另一个", []]] as const)
     await api("PUT", `/api/projects/${slug}`, { slug, name, repos, folders: { "main-mac": repo }, created: new Date().toISOString() });
@@ -181,6 +223,7 @@ async function world(): Promise<Subprocess> {
 // ---- scenarios
 
 let daemon: Subprocess;
+let spare: Subprocess;
 let secret = "";
 
 async function deliver(id: string, event: string, payload: Json, key = secret) {
@@ -213,6 +256,48 @@ async function rest(on: boolean) {
   await until("the team follows the switch", async () => (await api("GET", "/api/status")).rest.resting === on);
 }
 const issueTasks = async (number: number) => (await tasks()).filter((t) => t.thread_key?.endsWith(`#${number}`));
+
+/** Makes a task that runs on the machine named and no other. */
+async function pinned(title: string, host: string, runtime: string) {
+  // A rest holds it until it is meant for that machine.
+  await rest(true);
+  await task(title, { runtime, project: "other" });
+  const { id } = await until("the task", byTitle(title));
+  await act({ op: "reassign", id, member: null, host, runtime: null });
+  await until("it is pinned", async () => (await byTitle(title)())?.host === host);
+  await rest(false);
+  return id as string;
+}
+
+/** Has a task run and another one wait on the second machine while `interrupt` stops its daemon; both go on after it. */
+async function across(name: string, interrupt: () => Promise<void>) {
+  const [run, wait] = [`${name}时在跑`, `${name}时在等`];
+  const due = new Date(Date.now() + 90_000).toISOString();
+  const parked = finish({ status: "waiting", summary: "等一下", wait: { reason: "time", on: "到点", until: due } });
+  writeFileSync(join(base, "agents", "waits.json"), JSON.stringify([[parked], [done("等到了")]]));
+  // One after the other: a busy machine runs a single task at a time.
+  await pinned(wait, "spare-box", "waits");
+  await inState(wait, "waiting", 60);
+  const id = await pinned(run, "spare-box", "long");
+  await inState(run, "active", 60);
+  await until("the agent is at work", async () => {
+    const log = readFileSync(join(base, "agents", "long.log"), "utf8");
+    const opened = log.indexOf(`work/${id}`);
+    return opened >= 0 && log.includes('"session/prompt"', opened);
+  });
+  const active = readFileSync(join(homeOf("spare-box"), "data", "tasks", "active", `${id}.md`), "utf8");
+  const before = active.match(/^session: (.*)$/m)?.[1];
+  check(before, "the running task has a session");
+  check((await byTitle(wait)())?.state === "waiting", "the other one still waits");
+
+  await interrupt();
+  const [ran, waited] = await Promise.all([inState(run, "done", 150), inState(wait, "done", 150)]);
+  check(ran.summary === "接着做完了", `it went on in its session: ${ran.summary}`);
+  check(waited.summary === "等到了", `the wait went on in its session: ${waited.summary}`);
+  const after = readFileSync(join(homeOf("spare-box"), "data", "tasks", "done", `${id}.md`), "utf8");
+  check(after.includes(`session: ${before}`), "the session is the same one");
+  check(!/^attempt: [1-9]/m.test(after), "no failed attempt is counted");
+}
 
 const scenarios: [string, () => Promise<void>][] = [
   ["ACP v1 and v2 agents each finish a task", async () => {
@@ -322,20 +407,94 @@ const scenarios: [string, () => Promise<void>][] = [
     const code = (await cli("main-mac", "login")).match(/：([A-Z2-9]{8})/)?.[1];
     check(code, "niumad login prints a code");
     await cli("spare-box", "join", hub, "--email", EMAIL, "--code", code, "--host", "spare-box");
-    boot("spare-box");
+    mkdirSync(join(base, "bin"));
+    copyFileSync(niumad, installed);
+    spare = start([installed, "run"], { env: { ...envOf("spare-box"), NIUMA_RELEASES: `${releases.url}latest` }, log: "spare-box.log" });
     await until("both machines report", async () => (await api("GET", "/api/status")).hosts.length === 2, 90);
-    // A rest holds the task until it is meant for the other machine.
-    await rest(true);
-    await task("给第二台机器", { runtime: "v2", project: "other" });
-    const made = await until("the task", byTitle("给第二台机器"));
-    await act({ op: "reassign", id: made.id, member: null, host: "spare-box", runtime: null });
-    await until("it is pinned", async () => (await byTitle("给第二台机器")())?.host === "spare-box");
-    await rest(false);
+    const id = await pinned("给第二台机器", "spare-box", "v2");
     await inState("给第二台机器", "done", 90);
-    const log = join(homeOf("spare-box"), "sessions", `${made.id}.jsonl`);
+    const log = join(homeOf("spare-box"), "sessions", `${id}.jsonl`);
     check(existsSync(log), "it ran on the second machine");
     const file = join(homeOf("spare-box"), "data", "projects", "demo.json");
     await until("the shared files are on it", async () => existsSync(file));
+  }],
+  ["a machine restarted from the app goes on with its running and waiting tasks", async () => {
+    const pid = spare.pid;
+    await across("重启", async () => {
+      check((await command("spare-box", "restart")).type === "accepted", "it takes the command");
+      await until("it says so", async () => (await hostNamed("spare-box")).upkeep.state === "restarting");
+      check((await command("spare-box", "update").catch(() => ({ type: "busy" }))).type === "busy", "one command at a time");
+      await until("it is back", async () => (await hostNamed("spare-box")).upkeep.state === "ready", 90);
+    });
+    check(spare.exitCode === null && spare.pid === pid, "it is still the process that was started");
+    const away = await command("nobody", "restart").catch((error) => String(error));
+    check(/503 .*host_offline/.test(away), `a machine that is away is said to be: ${away}`);
+  }],
+  ["a download that is not what was released changes nothing", async () => {
+    await publish();
+    const good = sum;
+    sum = "0".repeat(64);
+    await command("spare-box", "update");
+    const failed = await until("the failure", async () => {
+      const { upkeep, version } = await hostNamed("spare-box");
+      return upkeep.state === "failed" && { message: upkeep.message, version };
+    });
+    check(failed.message.includes("校验和") && failed.version !== NEXT, `it says why: ${failed.message}`);
+    sum = good;
+  }],
+  ["a machine updated from the app goes on with its running and waiting tasks", async () => {
+    await across("更新", async () => {
+      check((await command("spare-box", "update")).type === "accepted", "it takes the command");
+      await until("it runs the new version", async () => {
+        const { upkeep, version } = await hostNamed("spare-box");
+        return version === NEXT && upkeep.state === "ready";
+      }, 120);
+    });
+    check((await $`${installed} --version`.text()).trim() === `niumad ${NEXT}`, "the program was replaced");
+    check(!existsSync(join(homeOf("spare-box"), "update.json")) && !existsSync(join(homeOf("spare-box"), "niumad.old")), "nothing is left of the update");
+  }],
+  ["an updated primary deploys its Worker, and says so when it cannot", async () => {
+    const folder = join(base, "wrangler");
+    const [log, signedIn] = [join(folder, "log"), join(folder, "signed-in")];
+    mkdirSync(folder);
+    // Stands in for bun in the Worker's folder only.
+    const fake = `#!/bin/sh
+case "$PWD" in */main-mac/cloud) ;; *) exec "${process.execPath}" "$@" ;; esac
+echo "$*" >> "${log}"
+case "$*" in
+  "run wrangler whoami"*) [ -e "${signedIn}" ] ;;
+  "run wrangler secret list"*) echo '[{"name":"HUB_TOKEN","type":"secret_text"}]' ;;
+  "run wrangler deploy") printf 'Deployed niuma triggers (1 sec)\\n  https://niuma.e2e.workers.dev\\n' ;;
+esac
+`;
+    writeFileSync(join(folder, "bun"), fake, { mode: 0o755 });
+    const record = join(homeOf("main-mac"), "worker.json");
+    const asked = (): string[] => readFileSync(log, "utf8").trim().split("\n");
+    daemon.kill("SIGTERM");
+    await daemon.exited;
+    check(!existsSync(record), "a Worker that this machine did not deploy is left alone");
+    writeFileSync(record, JSON.stringify({ hub, digest: "old", version: "0.0.1" }));
+    daemon = boot("main-mac", { PATH: `${folder}:${process.env.PATH}` });
+    const { upkeep } = await until("the failure", async () => {
+      const host = await hostNamed("main-mac");
+      return host.upkeep.state === "deploy_failed" && host;
+    });
+    check(upkeep.message === "没有登录 Cloudflare", `it says why: ${upkeep.message}`);
+    check(!asked().includes("run wrangler deploy"), "nothing was deployed");
+
+    writeFileSync(signedIn, "");
+    check((await command("main-mac", "restart")).type === "accepted", "a restart tries again");
+    await until("the deploy", async () => JSON.parse(readFileSync(record, "utf8")).version !== "0.0.1", 90);
+    await until("it is ready", async () => (await hostNamed("main-mac")).upkeep.state === "ready");
+    check(!asked().some((line) => /secret put|login/.test(line)), "the secrets stay as they are");
+
+    const before = asked().length;
+    await command("main-mac", "restart");
+    await until("it restarts", async () => (await hostNamed("main-mac")).upkeep.state === "restarting");
+    await until("it is back", async () => (await hostNamed("main-mac")).upkeep.state === "ready", 90);
+    await task("部署之后", { runtime: "v2" });
+    await inState("部署之后", "done");
+    check(asked().length === before, "the same Worker is not deployed twice");
   }],
 ];
 
@@ -365,6 +524,7 @@ try {
   for (const child of running) child.kill();
   await Promise.race([Promise.all([...running].map((child) => child.exited)), Bun.sleep(8000)]);
   for (const child of running) child.kill("SIGKILL");
+  releases.stop(true);
   if (failed || process.argv.includes("--keep")) console.log(`logs and data: ${base}`);
   else rmSync(base, { recursive: true, force: true });
 }
