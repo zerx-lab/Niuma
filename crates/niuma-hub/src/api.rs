@@ -277,6 +277,12 @@ impl Hub {
     pub(crate) fn routed(url: &str, token: Option<String>, matcher: &Matcher) -> Self {
         let parsed = reqwest::Url::parse(url).ok();
         let mut http = reqwest::Client::builder().timeout(TIMEOUT);
+        // Android's own check takes certificates without an OCSP address, such
+        // as Let's Encrypt's, for revoked (rustls/rustls-platform-verifier#221).
+        #[cfg(target_os = "android")]
+        {
+            http = http.tls_backend_preconfigured(rustls::ClientConfig::clone(&crate::stream::TLS));
+        }
         // A Worker under `wrangler dev` is never reached through a proxy.
         let local = parsed
             .as_ref()

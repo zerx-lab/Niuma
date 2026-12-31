@@ -43,7 +43,7 @@ const QUEUE: usize = 256;
 
 /// Names its crypto provider: rustls panics when it has to pick one and the
 /// program's other dependencies have enabled a second.
-static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
+pub(crate) static TLS: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
