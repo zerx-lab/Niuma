@@ -128,6 +128,8 @@ export function op(value: unknown): Op {
         member: optional(o.member, "member"),
         host: optional(o.host, "host"),
         runtime: optional(o.runtime, "runtime"),
+        model: optional(o.model, "model"),
+        effort: optional(o.effort, "effort"),
       };
     case "answer_decision":
       return { op: "answer_decision", id: id(), answer: filled(o.answer, "answer") };

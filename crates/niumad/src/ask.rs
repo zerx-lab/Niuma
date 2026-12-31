@@ -18,7 +18,7 @@ use niuma_acp::{
 use niuma_core::model::{Language, ModelChoice, ProtocolChoice, RunSettings, Settings};
 use tokio::{
     sync::mpsc,
-    time::{Instant, sleep_until, timeout},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 
 use crate::{
@@ -35,6 +35,8 @@ const OPEN_LIMIT: Duration = Duration::from_secs(180);
 /// How long a cancelled turn may take to end.
 const CANCEL_WAIT: Duration = Duration::from_secs(15);
 const CLOSE_WAIT: Duration = Duration::from_secs(15);
+/// How often newly installed runtimes are looked for.
+const MODELS_EVERY: Duration = Duration::from_secs(600);
 
 /// A turn under way. It ends only once its updates were taken.
 pub(crate) type Turn = BoxFuture<'static, Result<StopReason, niuma_acp::Error>>;
@@ -52,6 +54,8 @@ pub(crate) struct Opening {
     /// A session to go on with; a runtime that does not know it starts anew.
     pub resume: Option<String>,
     pub model: Option<String>,
+    /// How hard it thinks, as the runtime names the level.
+    pub effort: Option<String>,
     /// Work nobody watches; else the session is only asked something.
     pub unattended: bool,
 }
@@ -61,6 +65,10 @@ pub(crate) trait Conversation: Send + Sync {
     fn id(&self) -> &str;
     fn resumed(&self) -> bool;
     fn model(&self) -> Option<&str>;
+    /// How hard it thinks, as the runtime names the level.
+    fn effort(&self) -> Option<&str>;
+    /// Goes on with another model or thinking level; none keeps the one it has.
+    fn switch<'a>(&'a self, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, ()>;
     fn prompt(&self, text: String, updates: mpsc::Sender<Update>) -> Turn;
     fn cancel(&self) -> BoxFuture<'_, ()>;
     fn close(self: Box<Self>) -> BoxFuture<'static, ()>;
@@ -104,6 +112,7 @@ struct Connected {
     session: Session,
     resumed: bool,
     model: Option<String>,
+    effort: Option<String>,
 }
 
 impl Conversation for Connected {
@@ -117,6 +126,22 @@ impl Conversation for Connected {
 
     fn model(&self) -> Option<&str> {
         self.model.as_deref()
+    }
+
+    fn effort(&self) -> Option<&str> {
+        self.effort.as_deref()
+    }
+
+    fn switch<'a>(&'a self, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, ()> {
+        async move {
+            if let Some(model) = model {
+                choose_in(&self.session, "model", model).await;
+            }
+            if let Some(effort) = effort {
+                choose_in(&self.session, "thought_level", effort).await;
+            }
+        }
+        .boxed()
     }
 
     fn prompt(&self, text: String, updates: mpsc::Sender<Update>) -> Turn {
@@ -206,6 +231,7 @@ async fn connect(ctx: &Ctx, opening: Opening) -> Result<Box<dyn Conversation>> {
         &["plan", "read-only", "default"]
     };
     let offered = session.options();
+    let default_model = current(&offered, "model");
     let mode = wanted.iter().find_map(|value| {
         offered
             .iter()
@@ -218,48 +244,79 @@ async fn connect(ctx: &Ctx, opening: Opening) -> Result<Box<dyn Conversation>> {
         choose(&session, &option.id, value).await;
     }
     if let Some(model) = &opening.model {
-        let offered = session.options();
-        match offered.iter().find(|option| is(option, "model")) {
-            Some(option) => choose(&session, &option.id, model).await,
-            None => tracing::warn!(runtime, model, "the runtime offers no choice of model"),
-        }
+        choose_in(&session, "model", model).await;
     }
     for (id, value) in configured.into_iter().flat_map(|runtime| &runtime.options) {
         choose(&session, id, value).await;
     }
+    // The level a session has before one is asked for.
+    let default_effort = current(&session.options(), "thought_level");
+    // After the model, which decides the levels there are.
+    if let Some(effort) = &opening.effort {
+        choose_in(&session, "thought_level", effort).await;
+    }
 
     let offered = session.options();
-    let models = offered.iter().find(|option| is(option, "model"));
+    let effort = current(&offered, "thought_level");
+    // A session that goes on has the choices of its own task.
+    let (default_model, default_effort) = if resumed {
+        let known = runtimes::probes(ctx).remove(&runtime).unwrap_or_default();
+        (known.model, known.effort)
+    } else {
+        (default_model, default_effort)
+    };
     let probe = Probe {
         protocol: Some(info.protocol),
         version: Some(info.version).filter(|version| !version.is_empty()),
-        models: models
-            .map(|option| {
-                option
-                    .values
-                    .iter()
-                    .map(|value| (value.value.clone(), value.name.clone()))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        models: values(&offered, "model"),
+        efforts: values(&offered, "thought_level"),
+        model: default_model,
+        effort: default_effort,
     };
     if let Err(error) = runtimes::record(ctx, &runtime, probe) {
         tracing::warn!("{error:#}");
     }
-    let model = models
-        .map(|option| option.current.clone())
-        .filter(|model| !model.is_empty())
-        .or(opening.model);
+    let model = current(&offered, "model").or(opening.model);
     Ok(Box::new(Connected {
         agent,
         session,
         resumed,
         model,
+        effort,
     }))
+}
+
+/// What the option of `category` is set to.
+fn current(offered: &[ConfigOption], category: &str) -> Option<String> {
+    offered
+        .iter()
+        .find(|option| is(option, category))
+        .map(|option| option.current.clone())
+        .filter(|value| !value.is_empty())
+}
+
+/// The values of the option of `category`: id and name.
+fn values(offered: &[ConfigOption], category: &str) -> Vec<(String, String)> {
+    offered
+        .iter()
+        .filter(|option| is(option, category))
+        .flat_map(|option| &option.values)
+        .map(|value| (value.value.clone(), value.name.clone()))
+        .collect()
 }
 
 fn is(option: &ConfigOption, category: &str) -> bool {
     option.category.as_deref() == Some(category)
+}
+
+/// Sets the option of `category`, whatever the runtime calls it.
+async fn choose_in(session: &Session, category: &str, value: &str) {
+    let offered = session.options();
+    match offered.iter().find(|option| is(option, category)) {
+        Some(option) if option.current == value => {}
+        Some(option) => choose(session, &option.id, value).await,
+        None => tracing::warn!(category, value, "the runtime offers no such choice"),
+    }
 }
 
 /// A choice the runtime refuses leaves its default.
@@ -575,7 +632,6 @@ async fn start(
 ) -> Result<Ready> {
     let settings = ctx.settings();
     let installed = agents.runtimes(ctx);
-    let preferred = choice.runtime.as_ref().or(settings.runtime_order.first());
     let mut order: Vec<&String> = Vec::new();
     for id in choice
         .runtime
@@ -587,6 +643,7 @@ async fn start(
             order.push(id);
         }
     }
+    let preferred = choice.runtime.as_ref().or(order.first().copied());
     let mut reset = None;
     let mut failed = None;
     for runtime in order {
@@ -599,12 +656,12 @@ async fn start(
                     break;
                 }
             };
-            let model = choice
-                .model
-                .clone()
-                .filter(|_| Some(runtime) == preferred)
+            let own = (Some(runtime) == preferred).then_some(choice);
+            let model = own
+                .and_then(|own| own.model.clone())
                 .or_else(|| settings.runtimes.get(runtime)?.model.clone());
-            match open(ctx, agents, &account, model).await {
+            let effort = own.and_then(|own| own.effort.clone());
+            match open(ctx, agents, &account, model, effort).await {
                 Ok(ready) => return Ok(ready),
                 Err(error) => {
                     let fault = report(ctx, &account, &error_text(&error)).await;
@@ -631,6 +688,7 @@ async fn open(
     agents: &dyn Agents,
     account: &AccountId,
     model: Option<String>,
+    effort: Option<String>,
 ) -> Result<Ready> {
     let folder = Folder::new(ctx)?;
     let path = catalog::service_path().to_string_lossy().into_owned();
@@ -648,6 +706,7 @@ async fn open(
         permissions: answering(|_| Answer::Reject),
         resume: None,
         model,
+        effort,
         unattended: false,
     };
     // Nobody can cancel a question, and the judge asks only a few at once.
@@ -661,6 +720,42 @@ async fn open(
         asked: false,
         spare: false,
     })
+}
+
+/// Keeps the choice of models current: opens and closes a session once on each
+/// installed runtime, and later on those installed since. Nothing is prompted,
+/// and a runtime that does not start is no fault of its account.
+pub async fn read_models(ctx: &Ctx) {
+    let mut read = BTreeSet::new();
+    while !ctx.stopping() {
+        read_models_of(ctx, &Acp, &mut read).await;
+        sleep(MODELS_EVERY).await;
+    }
+}
+
+/// Reads the models of the runtimes that are not in `read` yet.
+async fn read_models_of(ctx: &Ctx, agents: &dyn Agents, read: &mut BTreeSet<String>) {
+    for runtime in agents.runtimes(ctx) {
+        if ctx.stopping() {
+            return;
+        }
+        if read.contains(&runtime) {
+            continue;
+        }
+        let Pick::Use(account) = ctx.accounts.pick(ctx, &runtime) else {
+            continue;
+        };
+        // Also one that fails: it would only fail again.
+        read.insert(runtime.clone());
+        match open(ctx, agents, &account, None, None).await {
+            Ok(ready) => {
+                ready.close().await;
+                // The status with the models goes out.
+                ctx.nudge();
+            }
+            Err(error) => tracing::info!(runtime, "cannot read its models: {error:#}"),
+        }
+    }
 }
 
 /// One turn: everything the agent said in it.
@@ -744,6 +839,41 @@ mod tests {
         ) -> BoxFuture<'a, Result<Box<dyn Conversation>>> {
             std::future::pending().boxed()
         }
+    }
+
+    /// Notes which runtimes were started; none of them is signed in.
+    #[derive(Default)]
+    struct SignedOut(Mutex<Vec<String>>);
+
+    impl Agents for SignedOut {
+        fn runtimes(&self, _: &Ctx) -> Vec<String> {
+            vec!["claude".to_owned(), "codex".to_owned()]
+        }
+
+        fn open<'a>(
+            &'a self,
+            _: &'a Ctx,
+            opening: Opening,
+        ) -> BoxFuture<'a, Result<Box<dyn Conversation>>> {
+            self.0.lock().unwrap().push(opening.account.runtime);
+            async { Err(anyhow!("authentication required")) }.boxed()
+        }
+    }
+
+    #[tokio::test]
+    async fn reading_models_starts_each_runtime_once_and_parks_no_account() {
+        let hub = testing::Hub::start().await;
+        let ctx = testing::ctx(&hub, "mac", true).await;
+        let before = ctx.accounts.pick(&ctx, "codex");
+        assert!(matches!(before, Pick::Use(_)));
+
+        let agents = SignedOut::default();
+        let mut read = BTreeSet::from(["claude".to_owned()]);
+        read_models_of(&ctx, &agents, &mut read).await;
+        read_models_of(&ctx, &agents, &mut read).await;
+
+        assert_eq!(*agents.0.lock().unwrap(), ["codex"]);
+        assert_eq!(ctx.accounts.pick(&ctx, "codex"), before);
     }
 
     #[tokio::test]

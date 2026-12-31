@@ -620,6 +620,9 @@ impl Run {
                     && Path::new(&session.cwd) == workspace.dir
             })
             .map(|session| session.id.clone());
+        let installed = self.agents.runtimes(&self.ctx);
+        let (model, effort) =
+            runtimes::choice_for(&settings, &self.task, &account.runtime, &installed);
         let opening = Opening {
             account: account.clone(),
             cwd: workspace.dir.clone(),
@@ -628,7 +631,8 @@ impl Run {
             mcp_servers,
             permissions: ask::answering(move |request| gate::answer(request, &policy)),
             resume,
-            model: runtimes::model_for(&settings, &meta.member, &account.runtime),
+            model,
+            effort,
             unattended: true,
         };
         let mut signal = self.signal.clone();
@@ -645,10 +649,12 @@ impl Run {
             cwd: workspace.dir.to_string_lossy().into_owned(),
         };
         let model = conversation.model().map(str::to_owned);
+        let effort = conversation.effort().map(str::to_owned);
         self.update(|task| {
             task.meta.session = Some(session.clone());
             task.meta.account = Some(account.id.clone());
             task.meta.model.clone_from(&model);
+            task.meta.effort.clone_from(&effort);
         })
         .await;
 
@@ -770,6 +776,7 @@ impl Run {
                 return Ok(result.map_or_else(|| End::release(why), End::Finished));
             }
             if !words.is_empty() {
+                self.follow_picks(conversation).await;
                 self.heard().await;
                 next = prompt::words(&words);
                 continue;
@@ -1021,6 +1028,32 @@ impl Run {
         said
     }
 
+    /// Goes on with the model and thinking level picked since the session
+    /// opened. Another runtime has to wait for the next run.
+    async fn follow_picks(&mut self, conversation: &dyn Conversation) {
+        let id = &self.task.meta.id;
+        let host = &self.ctx.local.host;
+        let Ok(Some(task)) = claimed(self.ctx.store(), id, host, self.started) else {
+            return;
+        };
+        let (now, held) = (task.meta, &mut self.task.meta);
+        let running = held.session.as_ref().map(|session| &session.runtime);
+        if now.runtime.is_some() && now.runtime.as_ref() != running {
+            return;
+        }
+        let model = now
+            .model_pin
+            .filter(|pin| held.model_pin.as_ref() != Some(pin));
+        let effort = now
+            .effort_pin
+            .filter(|pin| held.effort_pin.as_ref() != Some(pin));
+        conversation
+            .switch(model.as_deref(), effort.as_deref())
+            .await;
+        held.model_pin = model.or(held.model_pin.take());
+        held.effort_pin = effort.or(held.effort_pin.take());
+    }
+
     /// The prompt carries the owner's words, so the result covers them.
     async fn heard(&self) {
         let id = &self.task.meta.id;
@@ -1252,6 +1285,8 @@ mod tests {
         Finish(Value),
         /// The owner adds to the task while the turn runs.
         Words(&'static str),
+        /// The owner picks a model and a thinking level while the turn runs.
+        Pick(&'static str, &'static str),
         Night,
         Stop,
         Fail(&'static str),
@@ -1341,6 +1376,20 @@ mod tests {
             None
         }
 
+        fn effort(&self) -> Option<&str> {
+            None
+        }
+
+        fn switch<'a>(
+            &'a self,
+            model: Option<&'a str>,
+            effort: Option<&'a str>,
+        ) -> BoxFuture<'a, ()> {
+            let to = (model.map(str::to_owned), effort.map(str::to_owned));
+            lock(&self.script.switched).push(to);
+            async {}.boxed()
+        }
+
         fn prompt(&self, text: String, updates: mpsc::Sender<Update>) -> Turn {
             let script = self.script.clone();
             let turn = {
@@ -1379,6 +1428,21 @@ mod tests {
                             .await
                             .unwrap();
                             assert!(ctx.runs.words(&script.task, words));
+                        }
+                        Step::Pick(model, effort) => {
+                            let ctx = &script.ctx;
+                            let to = tasks::Assign {
+                                runtime: Some("claude"),
+                                model: Some(model),
+                                effort: Some(effort),
+                                ..tasks::Assign::default()
+                            };
+                            ctx.edit("pick", |store| {
+                                tasks::reassign(store, &script.task, to, ctx.now())?;
+                                Ok(((), Vec::new()))
+                            })
+                            .await
+                            .unwrap();
                         }
                         Step::Night => script.ctx.set_now(NIGHT.parse().unwrap()),
                         Step::Stop => assert!(script.ctx.runs.stop(&script.task)),
@@ -1577,6 +1641,17 @@ mod tests {
         assert!(prompts[1].contains("also the docs"));
         assert_eq!(task.state, TaskState::Done);
         assert_eq!(task.meta.summary.as_deref(), Some("did both"));
+    }
+
+    #[tokio::test]
+    async fn a_model_picked_during_a_turn_answers_the_next_words() {
+        let first = vec![Step::Pick("big", "high"), Step::Words("now this")];
+        let (fixture, task) = run(vec![first, vec![done("did it")]]).await;
+
+        let picked = (Some("big".to_owned()), Some("high".to_owned()));
+        assert_eq!(*lock(&fixture.script.switched), [picked]);
+        assert_eq!(fixture.opened().len(), 1);
+        assert_eq!(task.meta.model_pin.as_deref(), Some("big"));
     }
 
     #[tokio::test]

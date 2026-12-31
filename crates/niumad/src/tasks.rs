@@ -188,7 +188,10 @@ fn insert(
             stalls: 0,
             wakes: 0,
             session: None,
+            model_pin: None,
+            effort_pin: None,
             model: None,
+            effort: None,
             account: None,
             summary: None,
             extra,
@@ -433,19 +436,23 @@ pub fn move_to(store: &Store, id: &str, project: Option<&str>, now: Timestamp) -
     load(store, &settings, id)
 }
 
-/// Gives a task to another member, machine or runtime. None keeps what it has;
-/// `any` lifts the pin of a machine or a runtime.
-pub fn reassign(
-    store: &Store,
-    id: &str,
-    member: Option<&str>,
-    host: Option<&str>,
-    runtime: Option<&str>,
-    now: Timestamp,
-) -> Result<Task> {
+/// Who and what a task goes to. None keeps what it has; `any` lifts the pin of
+/// a machine or a runtime.
+#[derive(Clone, Copy, Default)]
+pub struct Assign<'a> {
+    pub member: Option<&'a str>,
+    pub host: Option<&'a str>,
+    pub runtime: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+}
+
+/// Gives a task to another member, machine, runtime or model. The model and
+/// the thinking level belong to the runtime, so another one drops them.
+pub fn reassign(store: &Store, id: &str, to: Assign<'_>, now: Timestamp) -> Result<Task> {
     let settings = store.settings()?;
     let mut task = load(store, &settings, id)?;
-    if let Some(member) = member {
+    if let Some(member) = to.member {
         if member_for(store, &settings, Some(member), None)? != member {
             bail!(tr!(
                 settings,
@@ -458,13 +465,31 @@ pub fn reassign(
         task.meta.extra.insert(NAMED_MEMBER.to_owned(), true.into());
     }
     let pin = |value: &str| (!matches!(value, "" | "any" | "auto")).then(|| value.to_owned());
-    if let Some(host) = host {
-        task.meta.host = pin(host);
+    let meta = &mut task.meta;
+    if let Some(host) = to.host {
+        meta.host = pin(host);
     }
-    if let Some(runtime) = runtime {
-        task.meta.runtime = pin(runtime);
+    if let Some(runtime) = to.runtime {
+        let runtime = pin(runtime);
+        let had = meta
+            .runtime
+            .as_ref()
+            .or(meta.session.as_ref().map(|session| &session.runtime));
+        if runtime.as_ref() != had {
+            (meta.model_pin, meta.effort_pin) = (None, None);
+            (meta.model, meta.effort) = (None, None);
+        }
+        meta.runtime = runtime;
     }
-    task.meta.updated = now;
+    if let Some(model) = to.model {
+        meta.model_pin = Some(model.to_owned());
+        meta.model.clone_from(&meta.model_pin);
+    }
+    if let Some(effort) = to.effort {
+        meta.effort_pin = Some(effort.to_owned());
+        meta.effort.clone_from(&meta.effort_pin);
+    }
+    meta.updated = now;
     store.put_task(&task)?;
     Ok(task)
 }
@@ -1571,6 +1596,32 @@ pub(crate) mod tests {
         assert_eq!(task.meta.finished, None);
         // The owner now waits for the answer, so it is not tucked in the thread.
         assert!(!fx.run(&id, done("added"), at(4))[0].thread);
+    }
+
+    #[test]
+    fn a_picked_model_stays_until_another_runtime_is_picked() {
+        let fx = Fixture::new();
+        let id = fx.create("work", Source::Owner, at(0)).meta.id;
+        let to = |runtime, model, effort| Assign {
+            runtime,
+            model,
+            effort,
+            ..Assign::default()
+        };
+        let picks = |to| {
+            let meta = reassign(&fx.store, &id, to, at(1)).expect("reassigns").meta;
+            (meta.runtime, meta.model_pin, meta.effort_pin, meta.model)
+        };
+        let some = |text: &str| Some(text.to_owned());
+
+        let omp = to(Some("omp"), Some("gpt"), Some("high"));
+        let held = (some("omp"), some("gpt"), some("high"), some("gpt"));
+        assert_eq!(picks(omp), held);
+        assert_eq!(picks(to(Some("omp"), None, None)), held);
+        assert_eq!(
+            picks(to(Some("claude"), None, None)),
+            (some("claude"), None, None, None)
+        );
     }
 
     #[test]

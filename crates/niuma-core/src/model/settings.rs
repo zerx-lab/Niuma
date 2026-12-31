@@ -29,6 +29,49 @@ pub struct Settings {
     pub mcp_servers: Vec<McpServer>,
 }
 
+impl Settings {
+    /// The runtime of a member without its own: the first of the owner's
+    /// order, or without one of `installed`, that is installed and not turned
+    /// off.
+    pub fn default_runtime<'a>(
+        &'a self,
+        installed: impl IntoIterator<Item = &'a str>,
+    ) -> Option<&'a str> {
+        let mut installed = installed
+            .into_iter()
+            .filter(|id| !self.runtimes.get(*id).is_some_and(|own| own.disabled));
+        if self.runtime_order.is_empty() {
+            return installed.next();
+        }
+        let installed: Vec<&str> = installed.collect();
+        self.runtime_order
+            .iter()
+            .map(String::as_str)
+            .find(|id| installed.contains(id))
+    }
+
+    /// The model and thinking level `member` asks of `runtime`; none leaves the
+    /// runtime's default. A member's are meant for its first runtime, or for
+    /// the default one when it has none: another would not know them.
+    pub fn choice_for<'a>(
+        &'a self,
+        member: &str,
+        runtime: &str,
+        installed: impl IntoIterator<Item = &'a str>,
+    ) -> (Option<&'a str>, Option<&'a str>) {
+        let own = self.members.get(member);
+        let first = own
+            .and_then(|own| own.runtimes.first())
+            .map(String::as_str)
+            .or_else(|| self.default_runtime(installed));
+        let own = own.filter(|_| first == Some(runtime));
+        let model = own
+            .and_then(|own| own.model.as_deref())
+            .or_else(|| self.runtimes.get(runtime)?.model.as_deref());
+        (model, own.and_then(|own| own.effort.as_deref()))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Owner {
@@ -89,6 +132,8 @@ pub enum Autonomy {
 pub struct MemberSettings {
     pub runtimes: Vec<String>,
     pub model: Option<String>,
+    /// How hard it thinks, as its runtime names the level.
+    pub effort: Option<String>,
     pub autonomy: Option<Autonomy>,
     pub disabled: bool,
 }
@@ -136,12 +181,13 @@ pub struct Account {
     pub env: BTreeMap<String, String>,
 }
 
-/// None takes the first runtime of `runtime_order` and its default model.
+/// None takes the default runtime, its default model and thinking level.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModelChoice {
     pub runtime: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

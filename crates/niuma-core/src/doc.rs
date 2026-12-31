@@ -182,6 +182,9 @@ mod tests {
                 cwd: "/tmp/a b".to_owned(),
             }),
             model: text("line one\nline two"),
+            effort: text("high"),
+            model_pin: text("opus"),
+            effort_pin: text("max"),
             account: text("cr\rinside"),
             summary: text(""),
             extra: BTreeMap::from([

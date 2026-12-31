@@ -263,10 +263,12 @@ fn task_view(task: &Task, view: &View) -> TaskView {
             .clone()
             .or_else(|| session.map(|session| session.host.clone()))
             .or_else(|| meta.host.clone().filter(|host| host != "any")),
-        runtime: session
-            .map(|session| session.runtime.clone())
-            .or_else(|| meta.runtime.clone()),
+        runtime: meta
+            .runtime
+            .clone()
+            .or_else(|| session.map(|session| session.runtime.clone())),
         model: meta.model.clone(),
+        effort: meta.effort.clone(),
         decision: meta.decision.clone(),
         parent: meta.parent.clone(),
         summary: meta.summary.clone(),

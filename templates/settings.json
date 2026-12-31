@@ -7,11 +7,7 @@
   },
   "autonomy": "onboarding",
   "members": {},
-  "runtime_order": [
-    "claude",
-    "codex",
-    "omp"
-  ],
+  "runtime_order": [],
   "runtimes": {},
   "accounts": [],
   "brain": {

@@ -736,6 +736,7 @@ mod tests {
             host: None,
             runtime: None,
             model: None,
+            effort: None,
             decision: None,
             parent: None,
             summary: None,

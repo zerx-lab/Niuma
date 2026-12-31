@@ -65,18 +65,24 @@ fn disabled(settings: &Settings, id: &str) -> bool {
         .is_some_and(|runtime| runtime.disabled)
 }
 
-/// The model `member` asks of `runtime`; none leaves the runtime's default. A
-/// member's model is meant for its first runtime: another would not know it.
-pub fn model_for(settings: &Settings, member: &str, runtime: &str) -> Option<String> {
-    let first = member_order(settings, member)
-        .first()
-        .map_or(RUNTIMES[0].id, String::as_str);
-    settings
-        .members
-        .get(member)
-        .and_then(|member| member.model.clone())
-        .filter(|_| runtime == first)
-        .or_else(|| settings.runtimes.get(runtime)?.model.clone())
+/// The model and thinking level `task` asks of `runtime`: those picked for it,
+/// else its member's; none leaves the runtime's default.
+pub fn choice_for(
+    settings: &Settings,
+    task: &Task,
+    runtime: &str,
+    installed: &[String],
+) -> (Option<String>, Option<String>) {
+    let meta = &task.meta;
+    let installed = installed.iter().map(String::as_str);
+    let (model, effort) = settings.choice_for(&meta.member, runtime, installed);
+    let picked = |pin: &Option<String>, usual: Option<&str>| {
+        pin.clone().or_else(|| usual.map(str::to_owned))
+    };
+    (
+        picked(&meta.model_pin, model),
+        picked(&meta.effort_pin, effort),
+    )
 }
 
 /// The name the owner sees.
@@ -155,6 +161,12 @@ pub struct Probe {
     pub version: Option<String>,
     /// Id and name.
     pub models: Vec<(String, String)>,
+    /// The thinking levels: id and name.
+    pub efforts: Vec<(String, String)>,
+    /// The model of a new session before one was asked for.
+    pub model: Option<String>,
+    /// The thinking level of the last new session.
+    pub effort: Option<String>,
 }
 
 /// The probes of this machine, by runtime id.
@@ -193,6 +205,9 @@ pub fn views(ctx: &Ctx, hosts: &[HostView]) -> Vec<RuntimeView> {
                 protocol: probe.protocol,
                 version: probe.version,
                 models: probe.models,
+                efforts: probe.efforts,
+                model: probe.model,
+                effort: probe.effort,
                 custom: catalog::runtime(id).is_none(),
             }
         })
@@ -244,6 +259,60 @@ mod tests {
 
     fn strings(ids: &[&str]) -> Vec<String> {
         ids.iter().map(|&id| id.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_members_model_goes_to_its_first_runtime_only() {
+        let mut settings = Settings {
+            runtime_order: strings(&["claude", "codex"]),
+            ..Settings::default()
+        };
+        settings.runtimes.insert(
+            "codex".to_owned(),
+            RuntimeSettings {
+                model: Some("usual".to_owned()),
+                ..RuntimeSettings::default()
+            },
+        );
+        let member = |runtimes: &[&str]| MemberSettings {
+            runtimes: strings(runtimes),
+            model: Some("own".to_owned()),
+            ..MemberSettings::default()
+        };
+        settings
+            .members
+            .insert("pinned".to_owned(), member(&["omp", "codex"]));
+        settings.members.insert("follows".to_owned(), member(&[]));
+        let installed = strings(&["omp", "claude", "codex"]);
+        let model = |settings: &Settings, id: &str, runtime: &str| {
+            choice_for(settings, &task(None, None, id), runtime, &installed).0
+        };
+
+        assert_eq!(model(&settings, "pinned", "omp").as_deref(), Some("own"));
+        assert_eq!(
+            model(&settings, "pinned", "codex").as_deref(),
+            Some("usual")
+        );
+        assert_eq!(
+            model(&settings, "follows", "claude").as_deref(),
+            Some("own")
+        );
+
+        // A model picked for the task beats the member's.
+        let mut picked = task(Some("codex"), None, "pinned");
+        picked.meta.model_pin = Some("picked".to_owned());
+        let asked = choice_for(&settings, &picked, "codex", &installed);
+        assert_eq!(asked, (Some("picked".to_owned()), None));
+
+        // With the first of the order turned off, the next one is the default.
+        settings.runtimes.insert(
+            "claude".to_owned(),
+            RuntimeSettings {
+                disabled: true,
+                ..RuntimeSettings::default()
+            },
+        );
+        assert_eq!(model(&settings, "follows", "codex").as_deref(), Some("own"));
     }
 
     #[test]

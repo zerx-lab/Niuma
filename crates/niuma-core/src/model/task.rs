@@ -246,8 +246,19 @@ pub struct TaskMeta {
     pub wakes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionRef>,
+    /// The model the owner picked for the task; none uses the member's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_pin: Option<String>,
+    /// The thinking level the owner picked, likewise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_pin: Option<String>,
+    /// The model of its last session, or the one picked since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// How hard that session thought, as the runtime names the level, or the
+    /// level picked since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

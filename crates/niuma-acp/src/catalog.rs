@@ -67,7 +67,24 @@ pub enum How {
     },
 }
 
+/// The first one installed is what works when the owner set no order.
 pub const RUNTIMES: &[Runtime] = &[
+    // `omp acp --help` and omp's `approval-mode.md` (19.9.0): `write` approves
+    // reads and writes and asks for `bash` and `eval`; ACP has no session field
+    // for it, only this flag. PI_CODING_AGENT_DIR: `omp --help`.
+    Runtime {
+        id: "omp",
+        name: "Oh My Pi",
+        how: How::Native {
+            program: "omp",
+            args: &["acp", "--approval-mode", "write"],
+        },
+        account_env: Some("PI_CODING_AGENT_DIR"),
+        login: Some(&["omp", "login"]),
+        model_hint: "openai/gpt-5.2",
+        env: &[],
+        unattended: &[],
+    },
     // CLAUDE_CODE_EXECUTABLE (which needs Claude Code 2.1.327 or newer):
     // the adapter's README. CLAUDE_CONFIG_DIR and `claude auth login`:
     // <https://code.claude.com/docs/en/env-vars> and `.../cli-reference`.
@@ -110,22 +127,6 @@ pub const RUNTIMES: &[Runtime] = &[
         // that need the network or write outside it. No mode asks for every
         // command. The default, `agent`, has a model answer the requests.
         unattended: &["workspace-write", "read-only"],
-    },
-    // `omp acp --help` and omp's `approval-mode.md` (19.9.0): `write` approves
-    // reads and writes and asks for `bash` and `eval`; ACP has no session field
-    // for it, only this flag. PI_CODING_AGENT_DIR: `omp --help`.
-    Runtime {
-        id: "omp",
-        name: "Oh My Pi",
-        how: How::Native {
-            program: "omp",
-            args: &["acp", "--approval-mode", "write"],
-        },
-        account_env: Some("PI_CODING_AGENT_DIR"),
-        login: Some(&["omp", "login"]),
-        model_hint: "openai/gpt-5.2",
-        env: &[],
-        unattended: &[],
     },
     // GEMINI_CLI_HOME: the CLI's `docs/reference/configuration.md`. Mode ids:
     // `ApprovalMode` in its bundle. Signing in is part of its own interface.

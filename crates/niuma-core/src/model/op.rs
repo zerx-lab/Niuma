@@ -45,6 +45,12 @@ pub enum Op {
         host: Option<String>,
         #[serde(default)]
         runtime: Option<String>,
+        /// A model of `runtime`; a new runtime without one takes its default.
+        #[serde(default)]
+        model: Option<String>,
+        /// A thinking level of `runtime`, likewise.
+        #[serde(default)]
+        effort: Option<String>,
     },
     /// `answer` is an option, several numbers (`1,3`), `all`, `none` or words.
     AnswerDecision {

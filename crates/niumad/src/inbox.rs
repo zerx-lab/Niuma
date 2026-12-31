@@ -296,16 +296,18 @@ pub async fn apply(ctx: &Arc<Ctx>, op: Op) -> Result<String> {
             member,
             host,
             runtime,
+            model,
+            effort,
         } => {
             ctx.edit(&format!("reassign {id}"), |store| {
-                let task = tasks::reassign(
-                    store,
-                    &id,
-                    member.as_deref(),
-                    host.as_deref(),
-                    runtime.as_deref(),
-                    now,
-                )?;
+                let to = tasks::Assign {
+                    member: member.as_deref(),
+                    host: host.as_deref(),
+                    runtime: runtime.as_deref(),
+                    model: model.as_deref(),
+                    effort: effort.as_deref(),
+                };
+                let task = tasks::reassign(store, &id, to, now)?;
                 Ok((task, Vec::new()))
             })
             .await?;

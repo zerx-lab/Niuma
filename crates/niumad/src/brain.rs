@@ -587,14 +587,18 @@ fn write_of(ctx: &Ctx, message: &HubEvent, call: &Call) -> Result<Write, String>
                 return Err(format!("no machine `{host}`"));
             }
             let runtime = string(args, "runtime");
-            if member.is_none() && host.is_none() && runtime.is_none() {
-                return Err("give `member`, `host` or `runtime`".to_owned());
+            let (model, effort) = (string(args, "model"), string(args, "effort"));
+            let given = [&member, &host, &runtime, &model, &effort];
+            if given.into_iter().all(Option::is_none) {
+                return Err("give `member`, `host`, `runtime`, `model` or `effort`".to_owned());
             }
             Op::Reassign {
                 id,
                 member,
                 host,
                 runtime,
+                model,
+                effort,
             }
         }
         "answer_decision" => {
@@ -1104,7 +1108,7 @@ Tools (args as JSON; [w] writes; ? is optional):
 - retry_task [w] {{id}}
 - set_priority [w] {{id, priority}}
 - move_task [w] {{id, project}}: null takes it out of every project.
-- reassign_task [w] {{id, member?, host?, runtime?}}: host "any" lets every machine take it.
+- reassign_task [w] {{id, member?, host?, runtime?, model?, effort?}}: host "any" lets every machine take it; model and effort (how hard it thinks) are ids of the task's runtime.
 - answer_decision [w] {{id, answer}}: an option's letter or words; for proposals numbers like "1,3", all or none.
 - remember [w] {{file, text}}
 - edit_memory [w] {{file, match, text?}}: match picks one entry.

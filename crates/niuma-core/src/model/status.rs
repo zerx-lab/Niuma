@@ -46,6 +46,9 @@ pub struct TaskView {
     pub runtime: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// How hard its last session thought, as the runtime names the level.
+    #[serde(default)]
+    pub effort: Option<String>,
     #[serde(default)]
     pub decision: Option<String>,
     #[serde(default)]
@@ -205,6 +208,15 @@ pub struct RuntimeView {
     /// Models it offered in its last session: id and name.
     #[serde(default)]
     pub models: Vec<(String, String)>,
+    /// Thinking levels it offered in its last session: id and name.
+    #[serde(default)]
+    pub efforts: Vec<(String, String)>,
+    /// The model it starts with when none is asked for.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The thinking level of its last new session.
+    #[serde(default)]
+    pub effort: Option<String>,
     pub custom: bool,
 }
 

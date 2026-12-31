@@ -91,7 +91,15 @@ export type Op =
   | { op: "approve_task"; id: string }
   | { op: "set_priority"; id: string; priority: Priority }
   | { op: "move_task"; id: string; project: string | null }
-  | { op: "reassign"; id: string; member: string | null; host: string | null; runtime: string | null }
+  | {
+      op: "reassign";
+      id: string;
+      member: string | null;
+      host: string | null;
+      runtime: string | null;
+      model: string | null;
+      effort: string | null;
+    }
   | { op: "answer_decision"; id: string; answer: string }
   | { op: "ignore_decision"; id: string }
   | { op: "remember"; file: string; text: string }
@@ -195,6 +203,7 @@ export type Autonomy = "onboarding" | "assisted" | "autonomous";
 export interface MemberSettings {
   runtimes: string[];
   model: string | null;
+  effort: string | null;
   autonomy: Autonomy | null;
   disabled: boolean;
 }
@@ -223,6 +232,7 @@ export interface Account {
 export interface ModelChoice {
   runtime: string | null;
   model: string | null;
+  effort: string | null;
 }
 
 export type JudgeSettings = { enabled: boolean } & ModelChoice;
@@ -344,6 +354,7 @@ export interface TaskView {
   host: string | null;
   runtime: string | null;
   model: string | null;
+  effort: string | null;
   decision: string | null;
   parent: string | null;
   summary: string | null;
@@ -441,6 +452,9 @@ export interface RuntimeView {
   protocol: number | null;
   version: string | null;
   models: [string, string][];
+  efforts: [string, string][];
+  model: string | null;
+  effort: string | null;
   custom: boolean;
 }
 

@@ -22,7 +22,7 @@ use tokio::{process::Command, time::MissedTickBehavior};
 use tracing::warn;
 
 use crate::{
-    accounts::Pick, ctx::Ctx, decisions, inbox, judge, routines, run, runtimes, status, tasks,
+    accounts::Pick, ask, ctx::Ctx, decisions, inbox, judge, routines, run, runtimes, status, tasks,
 };
 
 const TICK: Duration = Duration::from_secs(30);
@@ -348,6 +348,10 @@ pub async fn run_loop(ctx: Arc<Ctx>) -> Result<()> {
             logged("tick", tick(&ctx).await);
         }
     };
+    if ctx.local.primary {
+        let ctx = ctx.clone();
+        tokio::spawn(async move { ask::read_models(&ctx).await });
+    }
     // What runs stream to whoever watches them goes out on the same socket.
     let (frames, mut outgoing) = tokio::sync::mpsc::channel(64);
     ctx.runs.stream_to(&ctx, frames);
