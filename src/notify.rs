@@ -15,6 +15,24 @@ use crate::{
     text,
 };
 
+/// What the ids of the notifications the owner tries out start with.
+const TEST: &str = "test:";
+
+/// The notification the settings send to try them out.
+pub fn test(now: Timestamp) -> Notification {
+    Notification {
+        // Each its own, or the system would only replace the last one.
+        id: format!("{TEST}{}", now.as_millisecond()),
+        title: text::NOTIFY_TEST_TITLE.get().to_owned(),
+        body: text::NOTIFY_TEST_BODY.get().to_owned(),
+        ..Notification::default()
+    }
+}
+
+pub fn is_test(id: &str) -> bool {
+    id.starts_with(TEST)
+}
+
 /// Something that may be worth a notification.
 #[derive(Clone, Copy)]
 enum Item<'a> {
@@ -221,6 +239,7 @@ mod tests {
             host: None,
             runtime: None,
             model: None,
+            effort: None,
             decision: None,
             parent: parent.map(str::to_owned),
             summary: None,
