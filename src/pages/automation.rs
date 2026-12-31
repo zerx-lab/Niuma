@@ -249,6 +249,7 @@ impl View for Automation {
 fn tabs(selected: &str) -> Tabs {
     Tabs::default()
         .label(text::AUTOMATION.get())
+        .bare(true)
         .tab_class("auto-tab")
         .selected(selected)
         .tabs(

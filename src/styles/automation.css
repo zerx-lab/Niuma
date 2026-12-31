@@ -9,18 +9,38 @@
 .auto-strip {
 	flex: none;
 	display: flex;
-	padding: 0 8px;
+	padding: 0 6px;
 	overflow-x: auto;
 	border-bottom: 1px solid var(--l1);
 }
 
-/* the kit's underline tabs come without any room of their own */
-.auto-tab {
-	height: 36px;
-	padding: 0 12px;
-	border-radius: var(--r-chip) var(--r-chip) 0 0;
+/* Plain words, the chosen one over a line of its width. */
+.auto-strip .auto-tab {
+	position: relative;
+	height: 40px;
+	padding: 0 10px;
 	font-size: 13px;
 	white-space: nowrap;
+
+	&:hover,
+	&:active {
+		background: transparent;
+	}
+
+	&[aria-selected='true'] {
+		color: var(--t1);
+		font-weight: 500;
+	}
+
+	&[aria-selected='true']::after {
+		content: '';
+		position: absolute;
+		right: 10px;
+		bottom: 0;
+		left: 10px;
+		height: 2px;
+		background: var(--accent);
+	}
 }
 
 .auto-body {
