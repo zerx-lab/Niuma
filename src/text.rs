@@ -1881,7 +1881,12 @@ pub fn project_busy(open: usize) -> String {
 
 pub const HOST_PRIMARY: Text = Text::new("主机", "Primary");
 pub const HOST_ONLINE: Text = Text::new("在线", "Online");
-pub const HOST_OWNER_ACTIVE: Text = Text::new("有人在用", "In use");
+pub const HOST_LATE: Text = Text::new("心跳延迟", "Heartbeat late");
+pub const HOST_OWNER_ACTIVE: Text = Text::new("在线，有人在用", "Online, in use");
+pub const HOST_TASKS: Text = Text::new("任务", "Tasks");
+pub const HOST_CPU: Text = Text::new("CPU", "CPU");
+pub const HOST_MEMORY: Text = Text::new("空闲内存", "Free memory");
+pub const HOST_DISK: Text = Text::new("磁盘剩余", "Free disk");
 pub const HOST_IDLE: Text = Text::new("没有任务在跑", "No tasks running");
 pub const HOST_NO_RUNTIME: Text = Text::new("没装 runtime", "No runtime installed");
 pub const HOST_NO_ACCOUNT: Text = Text::new("没有账号记录", "No account records");
@@ -1905,14 +1910,6 @@ pub const HOST_JOIN_NO_HUB: Text = Text::new(
 
 pub fn host_offline(seen: &str) -> String {
     say!("离线，最后在线 {seen}", "Offline, last seen {seen}")
-}
-
-pub fn host_load(load: &niuma_core::HostLoad, running: usize, most: u32) -> String {
-    let (cpu, mem, disk) = (load.cpu * 100.0, load.mem_free_pct, load.disk_free_gb);
-    say!(
-        "任务 {running}/{most} · CPU {cpu:.0}% · 空闲内存 {mem:.0}% · 磁盘剩余 {disk:.0} GB",
-        "Tasks {running}/{most} · CPU {cpu:.0}% · free memory {mem:.0}% · free disk {disk:.0} GB"
-    )
 }
 
 pub fn runtime_on_host(name: &str, protocol: Option<u16>, version: Option<&str>) -> String {

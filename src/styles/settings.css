@@ -469,43 +469,141 @@
 .hosts {
 	display: flex;
 	flex-direction: column;
-	gap: 24px;
+	gap: 16px;
 
 	&:empty {
 		display: none;
 	}
 }
 
-.host {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-
 .host-head {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
+	gap: 12px;
+	padding: 12px;
+}
+
+.host-who {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.host-title {
+	display: flex;
+	align-items: center;
 	gap: 8px;
+
+	.frm-title {
+		min-width: 0;
+		overflow: hidden;
+		font-size: 14px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.frm-tag {
+		flex: none;
+	}
+}
+
+/* how a machine or an account is; gray is off */
+.health {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--t4);
+
+	.good > & {
+		background: var(--ok);
+	}
+
+	.fair > & {
+		background: var(--warn);
+	}
+
+	.bad > & {
+		background: var(--bad);
+	}
 }
 
 .host-state {
-	color: var(--t3);
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 24px;
+	padding: 0 10px 0 8px;
+	border-radius: 999px;
 	font-size: 12px;
+	font-weight: 500;
 
-	&.offline {
-		color: var(--warn);
+	&.good {
+		background: var(--ok-tint);
+		color: var(--ok-ink);
+	}
+
+	&.fair {
+		background: var(--warn-tint);
+		color: var(--warn-ink);
+	}
+
+	&.bad {
+		background: var(--bad-tint);
+		color: var(--bad-ink);
 	}
 }
 
 .host-load:not([hidden]) {
-	margin: 0;
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 12px;
+	padding: 12px;
+}
+
+.host-stat {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.host-stat-label {
+	color: var(--t3);
+	font-size: 12px;
+}
+
+.host-stat-value {
+	font-size: 15px;
+	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 }
 
+.host .frm-row {
+	padding-block: 6px;
+
+	/* the values start under the second of the four numbers */
+	.frm-label {
+		width: calc(25% - 13px);
+	}
+}
+
+/* side by side, on more lines only where they do not fit */
 .host-values {
+	flex: 1;
 	display: flex;
-	flex-direction: column;
+	flex-wrap: wrap;
+	column-gap: 24px;
 	line-height: 28px;
+}
+
+.host-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .host-tasks:empty {
@@ -513,6 +611,14 @@
 }
 
 @container panel (width < 560px) {
+	.host-load:not([hidden]) {
+		grid-template-columns: repeat(2, 1fr);
+	}
+
+	.host .frm-row .frm-label {
+		width: auto;
+	}
+
 	.frm-page:not([hidden]) {
 		padding: 16px 12px 32px;
 	}

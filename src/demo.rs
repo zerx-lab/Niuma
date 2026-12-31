@@ -1584,6 +1584,10 @@ fn status() -> Status {
     let mut nuc = host("nuc-linux", false, "linux", "x86_64");
     nuc.running = vec!["T-0022".to_owned()];
     nuc.accounts = vec![account("omp-main", "omp", AccountState::Ok)];
+    nuc.load.owner_active = true;
+    let mut mini = host("mac-mini", false, "macos", "aarch64");
+    mini.seen = ago(180);
+    mini.accounts = vec![account("claude-main", "claude", AccountState::NeedsLogin)];
     let member = |id: &str, name: &str, about: &str| MemberView {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -1618,7 +1622,7 @@ fn status() -> Status {
             .chain([routine_run()])
             .collect(),
         decisions: cards(),
-        hosts: vec![studio, nuc],
+        hosts: vec![studio, nuc, mini],
         members: vec![
             member("lead", "组长", "拆任务、排优先级、答复你"),
             member("engineer", "工程师", "实现和修复"),
